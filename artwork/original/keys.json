@@ -1,0 +1,406 @@
+{
+  "Backquote": {
+    "x": 285.01240135287486,
+    "y": 159.55806087936867,
+    "left": {
+      "sprite": "key-Backquote-left",
+      "hides": false
+    }
+  },
+  "Escape": {
+    "x": 279.4751972942503,
+    "y": 164.96279594137542,
+    "left": {
+      "sprite": "key-Escape-left",
+      "hides": false
+    }
+  },
+  "Fn": {
+    "x": 251.08229988726043,
+    "y": 162.4904171364149,
+    "left": {
+      "sprite": "key-Fn-left",
+      "hides": false
+    }
+  },
+  "Tab": {
+    "x": 286.7795941375423,
+    "y": 152.88838782412626,
+    "left": {
+      "sprite": "key-Tab-left",
+      "hides": false
+    }
+  },
+  "CapsLock": {
+    "x": 287.6042841037204,
+    "y": 147.36865839909808,
+    "left": {
+      "sprite": "key-CapsLock-left",
+      "hides": false
+    }
+  },
+  "ShiftLeft": {
+    "x": 288.90022547914316,
+    "y": 141.96392333709133,
+    "left": {
+      "sprite": "key-ShiftLeft-left",
+      "hides": false
+    }
+  },
+  "ShiftRight": {
+    "x": 156.7142051860203,
+    "y": 130.98196166854567,
+    "right": {
+      "sprite": "key-ShiftRight-right",
+      "hides": false
+    }
+  },
+  "ControlLeft": {
+    "x": 296.6758737316798,
+    "y": 137.07666290868096,
+    "left": {
+      "sprite": "key-ControlLeft-left",
+      "hides": false
+    }
+  },
+  "MetaLeft": {
+    "x": 276.76550169109356,
+    "y": 135.7542277339346,
+    "left": {
+      "sprite": "key-MetaLeft-left",
+      "hides": false
+    }
+  },
+  "AltLeft": {
+    "x": 261.8032694475761,
+    "y": 134.37429537767756,
+    "left": {
+      "sprite": "key-AltLeft-left",
+      "hides": false
+    }
+  },
+  "Space": {
+    "x": 218.4481397970688,
+    "y": 131.3269447576099,
+    "left": {
+      "sprite": "key-Space-left",
+      "hides": false
+    },
+    "right": {
+      "sprite": "key-Space-right",
+      "hides": false
+    }
+  },
+  "ControlRight": {
+    "x": 165.5501691093574,
+    "y": 126.84216459977452,
+    "right": {
+      "sprite": "key-ControlRight-right",
+      "hides": false
+    }
+  },
+  "Enter": {
+    "x": 148.8207440811725,
+    "y": 136.96166854565953,
+    "right": {
+      "sprite": "key-Enter-right",
+      "hides": false
+    }
+  },
+  "Digit1": {
+    "x": 269.6967305524239,
+    "y": 158.40811724915446,
+    "left": {
+      "sprite": "key-Digit1-left",
+      "hides": false
+    }
+  },
+  "Digit2": {
+    "x": 255.67700112739573,
+    "y": 157.25817361894025,
+    "left": {
+      "sprite": "key-Digit2-left",
+      "hides": false
+    }
+  },
+  "Digit3": {
+    "x": 241.65727170236752,
+    "y": 156.10822998872604,
+    "left": {
+      "sprite": "key-Digit3-left",
+      "hides": false
+    }
+  },
+  "Digit4": {
+    "x": 227.99098083427282,
+    "y": 154.95828635851183,
+    "left": {
+      "sprite": "key-Digit4-left",
+      "hides": false
+    }
+  },
+  "Digit5": {
+    "x": 214.91375422773393,
+    "y": 153.80834272829765,
+    "left": {
+      "sprite": "key-Digit5-left",
+      "hides": false
+    }
+  },
+  "Digit6": {
+    "x": 201.83652762119505,
+    "y": 152.65839909808344,
+    "right": {
+      "sprite": "key-Digit6-right",
+      "hides": false
+    }
+  },
+  "Digit7": {
+    "x": 188.8771138669673,
+    "y": 151.56595264937994,
+    "right": {
+      "sprite": "key-Digit7-right",
+      "hides": false
+    }
+  },
+  "Digit8": {
+    "x": 176.1533258173619,
+    "y": 150.47350620067644,
+    "right": {
+      "sprite": "key-Digit8-right",
+      "hides": false
+    }
+  },
+  "Digit0": {
+    "x": 151.41262683201805,
+    "y": 149.26606538895152,
+    "right": {
+      "sprite": "key-Digit0-right",
+      "hides": false
+    }
+  },
+  "KeyQ": {
+    "x": 268.5186020293123,
+    "y": 151.9109357384442,
+    "left": {
+      "sprite": "key-KeyQ-left",
+      "hides": false
+    }
+  },
+  "KeyW": {
+    "x": 254.61668545659526,
+    "y": 150.76099210823,
+    "left": {
+      "sprite": "key-KeyW-left",
+      "hides": false
+    }
+  },
+  "KeyE": {
+    "x": 241.18602029312288,
+    "y": 149.55355129650508,
+    "left": {
+      "sprite": "key-KeyE-left",
+      "hides": false
+    }
+  },
+  "KeyR": {
+    "x": 227.87316798196167,
+    "y": 148.46110484780158,
+    "left": {
+      "sprite": "key-KeyR-left",
+      "hides": false
+    }
+  },
+  "KeyT": {
+    "x": 214.6781285231116,
+    "y": 147.36865839909808,
+    "left": {
+      "sprite": "key-KeyT-left",
+      "hides": false
+    }
+  },
+  "KeyY": {
+    "x": 201.7187147688839,
+    "y": 146.27621195039458,
+    "right": {
+      "sprite": "key-KeyY-right",
+      "hides": false
+    }
+  },
+  "KeyU": {
+    "x": 188.8771138669673,
+    "y": 145.12626832018037,
+    "right": {
+      "sprite": "key-KeyU-right",
+      "hides": false
+    }
+  },
+  "KeyI": {
+    "x": 175.91770011273957,
+    "y": 144.0338218714769,
+    "right": {
+      "sprite": "key-KeyI-right",
+      "hides": false
+    }
+  },
+  "KeyO": {
+    "x": 163.076099210823,
+    "y": 142.9413754227734,
+    "right": {
+      "sprite": "key-KeyO-right",
+      "hides": false
+    }
+  },
+  "KeyP": {
+    "x": 150.23449830890644,
+    "y": 141.7914317925592,
+    "right": {
+      "sprite": "key-KeyP-right",
+      "hides": false
+    }
+  },
+  "KeyA": {
+    "x": 266.16234498308904,
+    "y": 145.98872604284105,
+    "left": {
+      "sprite": "key-KeyA-left",
+      "hides": false
+    }
+  },
+  "KeyS": {
+    "x": 253.08511837655016,
+    "y": 144.89627959413755,
+    "left": {
+      "sprite": "key-KeyS-left",
+      "hides": false
+    }
+  },
+  "KeyD": {
+    "x": 240.00789177001127,
+    "y": 143.68883878241263,
+    "left": {
+      "sprite": "key-KeyD-left",
+      "hides": false
+    }
+  },
+  "KeyF": {
+    "x": 227.04847801578353,
+    "y": 142.59639233370913,
+    "left": {
+      "sprite": "key-KeyF-left",
+      "hides": false
+    }
+  },
+  "KeyG": {
+    "x": 213.8534385569335,
+    "y": 141.44644870349492,
+    "left": {
+      "sprite": "key-KeyG-left",
+      "hides": false
+    }
+  },
+  "KeyH": {
+    "x": 200.89402480270576,
+    "y": 140.2965050732807,
+    "right": {
+      "sprite": "key-KeyH-right",
+      "hides": false
+    }
+  },
+  "KeyJ": {
+    "x": 187.81679819616687,
+    "y": 139.43404735062006,
+    "right": {
+      "sprite": "key-KeyJ-right",
+      "hides": false
+    }
+  },
+  "KeyK": {
+    "x": 174.85738444193913,
+    "y": 138.456595264938,
+    "right": {
+      "sprite": "key-KeyK-right",
+      "hides": false
+    }
+  },
+  "KeyL": {
+    "x": 161.78015783540022,
+    "y": 137.4216459977452,
+    "right": {
+      "sprite": "key-KeyL-right",
+      "hides": false
+    }
+  },
+  "KeyZ": {
+    "x": 263.0992108229989,
+    "y": 140.1240135287486,
+    "left": {
+      "sprite": "key-KeyZ-left",
+      "hides": false
+    }
+  },
+  "KeyX": {
+    "x": 250.02198421645997,
+    "y": 138.9740698985344,
+    "left": {
+      "sprite": "key-KeyX-left",
+      "hides": false
+    }
+  },
+  "KeyC": {
+    "x": 237.1803833145434,
+    "y": 137.76662908680947,
+    "left": {
+      "sprite": "key-KeyC-left",
+      "hides": false
+    }
+  },
+  "KeyV": {
+    "x": 224.22096956031567,
+    "y": 136.67418263810598,
+    "left": {
+      "sprite": "key-KeyV-left",
+      "hides": false
+    }
+  },
+  "KeyB": {
+    "x": 213.5,
+    "y": 136.2142051860203,
+    "left": {
+      "sprite": "key-KeyB-left",
+      "hides": false
+    }
+  },
+  "KeyN": {
+    "x": 200.54058624577226,
+    "y": 135.0642615558061,
+    "right": {
+      "sprite": "key-KeyN-right",
+      "hides": false
+    }
+  },
+  "KeyM": {
+    "x": 187.81679819616687,
+    "y": 133.9143179255919,
+    "right": {
+      "sprite": "key-KeyM-right",
+      "hides": false
+    }
+  },
+  "Digit9": {
+    "x": 163.42953776775647,
+    "y": 150.53100338218715,
+    "right": {
+      "sprite": "key-Digit9-right",
+      "hides": false
+    }
+  },
+  "Backspace": {
+    "x": 133.6228861330327,
+    "y": 148.0586245772266,
+    "right": {
+      "sprite": "key-Backspace-right",
+      "hides": false
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "format": "rainy75v2-tft/build-v1",
+  "target": "ips",
+  "bytes": 540672,
+  "status": "device-verified (controller 0.66)",
+  "sha256": "38d27af61311f7eef782b0b6eb511f15b1f5ca61c3d50489dc026520563a1302",
+  "stockSha256": "32defab7902e57eb972a577fc6cbf3a7e57bc772d59b99f11038370412b77f41",
+  "applicationBase": 16384,
+  "iapPid": 12408,
+  "appPid": 12405,
+  "patches": [
+    {
+      "fileOffset": 494102,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 357816,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 485182,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 485216,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 357474,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 357690,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 358004,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 358008,
+      "bytes": 4
+    }
+  ],
+  "variant": "cat-v1",
+  "requiredFlashKiB": 1024,
+  "requiredSeries": 13,
+  "codeStart": 134742016,
+  "imageEnd": 134774784,
+  "iapEraseEnd": 135004160,
+  "assetSha256": "7ad2426a916174f5bdf44edec3bfe7ee2b306a034d334e181ce0e28c6aa6a0c7",
+  "assetBytes": 611200,
+  "s1Sha256": "76c7fb67f6af1c5c775d5eca1a5977e24c72fce99a13f4c97a813d172c6b6f95",
+  "stockVersion": "0x0002",
+  "protocol": "CAT1",
+  "screenRevision": 17240
+}

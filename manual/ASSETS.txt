@@ -1,0 +1,23 @@
+打字猫｜自定义素材
+
+操作步骤
+1. 双击 02-Edit-Artwork.cmd。首次运行会将 artwork/original 复制到 artwork/edit，后续使用同一份工作稿。
+2. 在 artwork/edit 中编辑同名 320×172 PNG，保留透明通道、画布尺寸和图层位置。图案外框与原图的差异不得超过 4 像素。不要修改 keys.json。
+3. 双击 03-Build-Artwork.cmd。工具检查图层和固件空间，生成配套屏幕固件、CAT.BIN、S1.GIF 及预览，保存到 images/custom。
+4. 检查 preview.png 中的脸、双爪、退格、回车和 Esc。key-centers.png 标示按键落点；预览用于检查构图，小屏颜色和动作以设备显示为准。
+5. 打开或刷新工作台，选择“自定义素材屏幕”并完成烧录，再选择“当前自定义素材”上传。自定义屏幕修订为 4359，固件和素材编号必须一致。保留现有键盘主控。
+6. 恢复默认外观时，刷入“打字猫屏幕 4358”并上传“默认素材 4358”。迁移自定义版本时，保留 images/custom 和 artwork/edit。
+
+图层说明
+heart、star、crown：爱心、星星、皇冠。
+blush、sweat、glasses、sleeping、tap-mouth、wink-eye：脸红、汗水、墨镜、闭眼、圆嘴、眨眼。
+body、body-ear：猫身及空格键动耳状态。
+rest-left、rest-right：休息状态双爪；key-*：各按键对应的猫爪动作。
+desk：桌面和键盘；cap-*：各按键的高亮图层。保持键盘透视及按键落点不变。
+spring、summer、autumn、winter、day、night、rain：七种场景背景。
+
+图层要求
+背景第 20—135 行、桌面第 136—171 行须覆盖完整宽度并完全不透明，以便正确清除上一帧。
+更换整套角色时，统一猫身、耳朵、表情、爪根和落键点的位置；至少检查 A、J、退格和空格动作。
+生成失败时，可从 artwork/original 恢复对应图层。空间超限时减少颜色或细碎纹理。
+修改显示文字、触发规则或按键映射需要调整源码。素材替换后应检查按键响应、切换槽位和断电重启。

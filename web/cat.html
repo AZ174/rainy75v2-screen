@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rainy75 V2 打字猫工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-install="portable" data-screen-only="true">
+<main>
+  <section aria-labelledby="title">
+    <h2 id="title">Rainy75 V2 打字猫 4358</h2>
+    <p>关闭 WOBHub 和其他键盘工具，用 USB 数据线直连键盘本体并切到有线模式。</p>
+    <p><a href="../manual/START-HERE.txt">安装与恢复说明</a> · <a href="../manual/ASSETS.txt">素材替换说明</a> · <a href="gif.html">自定义 GIF 上传</a> · <a id="custom-preview" href="../images/custom/preview.png" hidden>自定义预览</a></p>
+    <button id="inspect" type="button">读取设备</button>
+    <output id="result" role="status" aria-live="polite">尚未连接。请先读取设备。</output>
+  </section>
+  <section aria-labelledby="flash-heading">
+    <h3 id="flash-heading">固件安装</h3>
+    <p id="install-notice">仅更新屏幕固件和素材，保留现有键盘主控。适用屏幕：Rainy75 V2 原装屏幕。</p>
+    <label>选择固件
+      <select id="target">
+        <option value="screen">打字猫屏幕 4358</option>
+        <option value="custom" id="custom-firmware" disabled>自定义素材屏幕（生成后可选）</option>
+        <option value="probe">容量查询用屏幕固件（原厂屏幕 0.02 无法读取时）</option>
+        <option value="restore-screen">恢复原厂屏幕 0.02</option>
+      </select>
+    </label>
+    <label class="check"><input id="confirm" type="checkbox">已核对机型和固件版本，并保留原厂恢复固件</label>
+    <div class="row">
+      <button id="prepare" type="button">校验固件</button>
+      <button id="enter" type="button" disabled>进入升级模式</button>
+      <button id="iap" type="button" disabled>连接屏幕升级设备</button>
+      <button id="flash" type="button" disabled class="primary">烧录并校验</button>
+    </div>
+    <p>已经进入升级模式时：校验所选固件、勾选确认后，可直接连接 PID 0x3078。没有容量核对记录时，先安装容量查询版，再安装打字猫屏幕。</p>
+    <button id="exit-iap" type="button">退出屏幕升级模式（仅进入、未擦写时）</button>
+  </section>
+  <section aria-labelledby="asset-heading">
+    <h3 id="asset-heading">安装小屏素材</h3>
+    <label>选择配套素材
+      <select id="asset-profile">
+        <option value="screen">默认素材 4358</option>
+        <option value="custom" id="custom-assets" disabled>当前自定义素材</option>
+      </select>
+    </label>
+    <label class="check"><input id="overwrite" type="checkbox">确认替换屏幕 S1 和 CAT.BIN</label>
+    <button id="upload" type="button">上传并核对素材</button>
+    <progress id="progress" aria-label="写入进度" max="1" value="0"></progress>
+  </section>
+</main>
+<script type="module" src="cat-install.mjs"></script>
+</body>
+</html>

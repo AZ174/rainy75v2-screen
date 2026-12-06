@@ -1,0 +1,19 @@
+来源与许可
+
+社区项目：https://github.com/xixiaotiam1219-lab/rainy75v2-tft
+程序与构建工具的 MIT 许可见 LICENSE；各类文件的许可范围见 THIRD_PARTY_NOTICES.md。
+
+factory 中的原厂镜像及衍生固件中的原厂部分归 WOB 和相关权利人所有，不适用本项目 MIT 许可。
+打字猫图层及引用素材的权利归各自权利人所有，不因随包提供而统一转为 MIT。
+视觉和动作参考：
+https://github.com/MMmmmoko/Bongo-Cat-Mver
+https://github.com/ayangweb/BongoCat
+本包不包含上述参考项目的应用、Live2D 模型或资源包。
+
+春天的小鸟素材来源（CC0）：
+SpritePilot — Bird：https://spritepilot.com/free-game-assets/creatures
+draganasgamesart — Bird Fly：https://opengameart.org/content/bird-fly
+misc — Birds Spritesheet：https://opengameart.org/content/birds-spritesheet
+其中部分素材经过镜像、重新配色或缩放。
+
+Windows 便携包中的 Python、Pillow 和 LLVM 分别保留其随附许可。预渲染按键字形不包含 Windows 字体文件。

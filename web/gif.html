@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rainy75 V2 小屏 GIF 上传</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="gif.css">
+</head>
+<body class="gif-page">
+<header>
+  <a class="brand" href="cat.html">RAINY75 V2<span>SCREEN GIF LAB</span></a>
+  <nav>
+    <a href="cat.html">打字猫工作台</a>
+    <a href="../manual/GIF-UPLOAD.txt">使用说明</a>
+  </nav>
+</header>
+
+<main>
+  <section class="intro">
+    <p class="eyebrow">CUSTOM GIF · 320 × 172</p>
+    <h1>把任意 GIF 放进小屏</h1>
+    <p>选择一张 GIF，网页会在本地把它缩放、调色、重新编码成屏幕能播放的 320×172 GIF，再通过 USB 写入屏幕的 GIF 槽位。画面完全在浏览器里处理，不上传文件。</p>
+    <p class="notice">不需要刷固件。默认打字猫固件和原厂屏幕固件都可以使用；写入 S1 会替换打字猫画面，随时可以用“恢复打字猫 S1”写回。</p>
+  </section>
+
+  <section aria-labelledby="device-title">
+    <div class="section-title"><p class="eyebrow">01 · DEVICE</p><h2 id="device-title">连接屏幕</h2></div>
+    <p>关闭 WOBHub 和其他键盘工具，用 USB 数据线直连键盘本体并切到有线模式。</p>
+    <div class="row">
+      <button id="connect" class="primary" type="button">读取设备</button>
+      <button id="refresh" type="button" disabled>刷新文件列表</button>
+    </div>
+    <output id="device-status" role="status" aria-live="polite">尚未连接。请先读取设备。</output>
+    <div id="device-info" class="info-grid" hidden>
+      <div><span>设备</span><strong id="info-device">—</strong></div>
+      <div><span>屏幕协议</span><strong id="info-protocol">—</strong></div>
+      <div><span>屏幕固件</span><strong id="info-revision">—</strong></div>
+      <div><span>文件合计</span><strong id="info-total">—</strong></div>
+    </div>
+    <div id="file-panel" class="file-panel" hidden>
+      <table>
+        <thead><tr><th>屏幕文件</th><th>大小</th><th>槽位</th></tr></thead>
+        <tbody id="file-list"></tbody>
+      </table>
+      <p id="capacity-note" class="muted"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="source-title">
+    <div class="section-title"><p class="eyebrow">02 · SOURCE</p><h2 id="source-title">选择 GIF</h2></div>
+    <label class="dropzone" id="dropzone" for="file">
+      <input id="file" type="file" accept=".gif,image/gif,image/png,image/jpeg,image/webp,image/bmp">
+      <strong>点击选择，或把 GIF / PNG / JPEG 拖进来</strong>
+      <span>GIF 会自动逐帧处理；静态图片会变成单帧画面。</span>
+    </label>
+    <p id="source-info" class="muted">尚未选择文件。</p>
+
+    <div class="editor-grid">
+      <div class="preview-card">
+        <canvas id="preview" width="320" height="172" aria-label="小屏预览"></canvas>
+        <div class="row">
+          <button id="play" type="button">暂停</button>
+          <span id="frame-label" class="muted">—</span>
+        </div>
+      </div>
+      <div>
+        <label>画面适配
+          <select id="fit">
+            <option value="contain">完整显示（留边）</option>
+            <option value="cover">裁剪填满</option>
+            <option value="stretch">拉伸填满</option>
+          </select>
+        </label>
+        <div class="two-col">
+          <label>留边背景色 <input id="background" type="color" value="#000000"></label>
+          <label>目标帧率
+            <select id="fps">
+              <option value="5">5 帧/秒</option>
+              <option value="8">8 帧/秒</option>
+              <option value="10">10 帧/秒</option>
+              <option value="12.5">12.5 帧/秒</option>
+              <option value="15" selected>15 帧/秒</option>
+              <option value="20">20 帧/秒</option>
+            </select>
+          </label>
+        </div>
+        <div class="two-col">
+          <label>颜色数
+            <select id="colors">
+              <option value="256" selected>256 色</option>
+              <option value="192">192 色</option>
+              <option value="128">128 色</option>
+              <option value="96">96 色</option>
+              <option value="64">64 色</option>
+              <option value="32">32 色</option>
+            </select>
+          </label>
+          <label>单文件预算（KiB）
+            <input id="budget" type="number" min="32" max="4096" step="32" value="384" list="budget-presets">
+            <datalist id="budget-presets">
+              <option value="128"></option><option value="256"></option><option value="384"></option>
+              <option value="768"></option><option value="1536"></option><option value="3072"></option>
+            </datalist>
+          </label>
+        </div>
+        <label class="check"><input id="dither" type="checkbox"> 抖动（渐变更细腻，文件会变大）</label>
+        <div class="row">
+          <button id="convert" class="primary" type="button" disabled>生成屏幕 GIF</button>
+          <button id="reset" type="button">恢复默认参数</button>
+        </div>
+        <p class="muted">预算不是屏幕剩余空间的精确读数。先按默认 384 KiB 试；如果提示空间不足，网页会自动压缩后重试，也可以手动调小。</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="upload-title">
+    <div class="section-title"><p class="eyebrow">03 · UPLOAD</p><h2 id="upload-title">写入屏幕</h2></div>
+    <div class="editor-grid">
+      <div>
+        <label>目标槽位
+          <select id="slot">
+            <option value="S1" selected>S1（打字猫默认槽）</option>
+            <option value="S2">S2</option>
+            <option value="S3">S3</option>
+            <option value="S4">S4</option>
+          </select>
+        </label>
+        <p id="slot-note" class="muted"></p>
+        <label class="check"><input id="confirm" type="checkbox"> 我已确认覆盖该槽位，并了解写入 S1 会替换打字猫画面</label>
+        <div class="row">
+          <button id="upload" class="primary" type="button" disabled>上传到屏幕</button>
+          <button id="restore" type="button" disabled>恢复打字猫 S1</button>
+        </div>
+        <progress id="progress" max="1" value="0"></progress>
+        <output id="upload-status" role="status" aria-live="polite">尚未上传。</output>
+      </div>
+      <div class="result-card">
+        <h3>生成结果</h3>
+        <p id="output-info">尚未生成。选择文件后会自动生成一版。</p>
+        <div class="badges">
+          <span id="output-size" class="badge">—</span>
+          <span id="output-frames" class="badge">—</span>
+          <span id="output-duration" class="badge">—</span>
+        </div>
+        <p id="budget-warning" class="warn" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="help-title">
+    <div class="section-title"><p class="eyebrow">04 · NOTES</p><h2 id="help-title">使用说明</h2></div>
+    <ul class="notes">
+      <li>上传完成后，在键盘上切到目标槽位；如果已经在该槽位，先切走再切回，让屏幕重新读取文件。必要时重新插拔 USB。</li>
+      <li>S1 是打字猫占用的槽位。写入自定义 GIF 后打字猫画面会被替换；CAT.BIN 不会被删除。点“恢复打字猫 S1”可写回默认标记画面。</li>
+      <li>S2–S4 是键盘的其它 GIF 槽位；如果屏幕固件只暴露部分槽位，文件仍会写入，但键盘可能无法切到该槽位查看。</li>
+      <li>屏幕外部闪存与 CAT.BIN 共用。默认 384 KiB 预算对 1 MiB 闪存比较保守；如果屏幕空间更大，可以调高预算，但上传时间会变长。</li>
+      <li>GIF 会在浏览器里重新编码为 320×172、全帧、256 色调色板、无透明度的格式，以匹配原厂屏幕播放器。</li>
+      <li>上传期间保持 USB 连接。写入屏幕文件不是刷固件；失败时可以重新读取文件列表，再重试或恢复默认素材。</li>
+    </ul>
+  </section>
+</main>
+<script type="module" src="gif-app.mjs"></script>
+</body>
+</html>

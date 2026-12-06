@@ -1,0 +1,12 @@
+{
+  "format": "rainy75v2-tft/build-v1",
+  "target": "ips",
+  "bytes": 507904,
+  "status": "device-verified (controller 0.66)",
+  "sha256": "07c743855a1d28611c0fc3f1c4c65d86af0ea767b02049d5f71c91e992c2f8b9",
+  "stockSha256": "32defab7902e57eb972a577fc6cbf3a7e57bc772d59b99f11038370412b77f41",
+  "applicationBase": 16384,
+  "iapPid": 12408,
+  "appPid": 12405,
+  "patches": []
+}
