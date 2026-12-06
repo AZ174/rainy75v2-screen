@@ -1,8 +1,9 @@
-# Rainy75 V2 打字猫
-
-让打字猫住进 Rainy75 V2 的原装小屏幕。敲击键盘时，猫爪会跟着点按；连续输入可触发表情，停下来后还会眨眼、眨单眼送爱心，长时间不操作后进入安静待机。
+# Rainy75 V2 gif上传
 
 fork from https://github.com/Toooooooday/rainy75v2-bongocat-screen
+
+主要解决rainy 75v2刷写新的屏幕固件后，官网不再支持上传gif和图片的问题
+理论上也可以刷写新固件前上传，或者回到官网固件后上传后重新刷写已有固件。
 
 ## 自定义 GIF 上传
 
