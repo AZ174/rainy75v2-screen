@@ -9,6 +9,10 @@ import * as protocol from '../web/protocol.mjs';
 import {AppClient,FlashClient,validDevice} from '../web/hid.mjs';
 
 const root=new URL('../',import.meta.url);
+const DEFAULT_ASSETS={
+  cat:(await readFile(new URL('images/link-screen/CAT.BIN',root))).length,
+  gif:(await readFile(new URL('images/link-screen/S1.GIF',root))).length,
+};
 const source=(await readFile(new URL('web/cat-install.mjs',root),'utf8'))
   .replace(/^import .* from '\.\/hid.mjs';$/m,'const {AppClient,FlashClient}=dependencies;')
   .replace(/^import .* from '\.\/protocol.mjs';$/m,'const {crc16,sha256,sum16,validateBuild,validateGif}=dependencies;');
@@ -22,10 +26,10 @@ function storage(){
   const data=new Map();
   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
 }
-function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,session=storage()}={}){
+function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,revision=0x4365,themeId=0,customThemeId=0,session=storage()}={}){
   const nodes=new Map(),calls=[];
   const get=id=>{
-    if(!nodes.has(id))nodes.set(id,{value:id==='target'?'screen':'',checked:false,disabled:false,textContent:'',hidden:true});
+    if(!nodes.has(id))nodes.set(id,{value:['target','asset-profile'].includes(id)?'link-screen':'',checked:false,disabled:false,textContent:'',hidden:true});
     return nodes.get(id);
   };
   const app={
@@ -43,8 +47,22 @@ function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,session=storage(
       calls.push(['query',field]);
       if(field===14){if(capacity===null)throw Error('no capacity');return capacity;}
       if(field===15)return series;
+      if(field===13)return 0x4341;
+      if(field===18)return revision;
+      if(field===25||field===26){
+        if(!themeId)throw Object.assign(Error('Unsupported theme field'),{status:5});
+        return field===25?themeId&65535:themeId>>>16;
+      }
       return 0;
     },
+    control:async op=>calls.push(['control',op]),
+    stock:async (sub,a,b,c,payload)=>{
+      if(sub===1)calls.push(['asset',new TextDecoder().decode(payload.subarray(0,11))]);
+    },
+    listFiles:async()=>[
+      {name:'CAT.BIN',bytes:DEFAULT_ASSETS.cat},
+      {name:'S1.GIF',bytes:DEFAULT_ASSETS.gif},
+    ],
     enterIap:async target=>calls.push(['boot',target]),
     close:async()=>{},
   };
@@ -57,9 +75,16 @@ function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,session=storage(
     }},
   };
   vm.runInNewContext(source,{
-    dependencies:deps,document:{body:{dataset:{install:'portable',screenOnly:'true'}},getElementById:get},
+    dependencies:deps,document:{getElementById:get},
     sessionStorage:session,Uint8Array,DataView,TextEncoder,TextDecoder,Date,Map,Set,
     fetch:async path=>{
+      if(customThemeId&&path.startsWith('../images/custom/')){
+        if(path.endsWith('/manifest.json')){
+          const meta=JSON.parse(await readFile(new URL('images/link-screen/manifest.json',root),'utf8'));
+          return {ok:true,json:async()=>({...meta,themeId:customThemeId})};
+        }
+        path=path.replace('/images/custom/','/images/link-screen/');
+      }
       const location=new URL(path.replace(/^\.\.\//,''),root);
       try{const data=await readFile(location);return {ok:true,json:async()=>JSON.parse(data),arrayBuffer:async()=>Uint8Array.from(data).buffer};}
       catch{return {ok:false};}
@@ -73,7 +98,7 @@ function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,session=storage(
 
 test('screen installation uses the display transport',async()=>{
   for(const version of [[0,0,64,0],[0,0,66,0],[0,0,99,7],null]){
-    const page=ui({version});await page.choose('screen');await page.click('enter');
+    const page=ui({version});await page.choose('link-screen');await page.click('enter');
     assert.ok(page.calls.some(c=>c[0]==='boot'&&c[1]==='ips'));
     assert.ok(!page.calls.some(c=>c[0]==='register'&&c[1]===0x44),'installation must use the display transport');
     await page.click('iap');await page.click('flash');
@@ -81,14 +106,63 @@ test('screen installation uses the display transport',async()=>{
   }
 });
 
+test('the 4365 display installs and uploads its bundled default artwork',async()=>{
+  const page=ui({revision:0x4365});
+  await page.choose('link-screen');
+  assert.match(page.message(),/校验通过/);
+  assert.equal(page.get('asset-profile').value,'link-screen');
+  await page.click('enter');
+  await page.click('iap');
+  await page.click('flash');
+  assert.deepEqual(page.calls.filter(c=>['boot','iap','flash'].includes(c[0])),
+    [['boot','ips'],['iap','ips',0x3078],['flash','ips']]);
+  page.get('overwrite').checked=true;
+  await page.click('upload');
+  assert.match(page.message(),/素材传输完成/);
+  await page.click('inspect');
+  assert.match(page.message(),/屏幕修订 4365/);
+});
+
 test('inspect displays device information',async()=>{
   const page=ui({version:[0,0,99,7]});await page.click('inspect');
-  assert.match(page.message(),/0\.99\.7/);assert.match(page.message(),/本包仅更新屏幕/);
+  assert.match(page.message(),/0\.99\.7/);assert.match(page.message(),/屏幕修订 4365/);
+});
+
+test('the 4365 artwork uploads to the default screen and rejects a different theme or revision',async()=>{
+  const page=ui();
+  page.get('overwrite').checked=true;
+  await page.click('upload');
+  assert.deepEqual(page.calls.filter(c=>c[0]==='asset'),[['asset','CAT     BIN'],['asset','S1      GIF']]);
+  assert.match(page.message(),/素材传输完成/);
+  for(const config of [{revision:0x4363},{themeId:0x12345678}]){
+    const mismatch=ui(config);
+    mismatch.get('overwrite').checked=true;
+    await mismatch.click('upload');
+    assert.match(mismatch.message(),/请先安装|不配套/);
+    assert.ok(!mismatch.calls.some(c=>c[0]==='asset'));
+  }
+});
+
+test('custom 4365 assets require the matching nonzero theme ID',async()=>{
+  const customThemeId=0x12340000;
+  const page=ui({customThemeId,themeId:customThemeId});
+  await page.choose('custom');
+  assert.match(page.message(),/校验通过/);
+  assert.equal(page.get('asset-profile').value,'custom');
+  page.get('overwrite').checked=true;
+  await page.click('upload');
+  assert.match(page.message(),/素材传输完成/);
+  const mismatch=ui({customThemeId});
+  mismatch.get('asset-profile').value='custom';
+  mismatch.get('overwrite').checked=true;
+  await mismatch.click('upload');
+  assert.match(mismatch.message(),/不配套/);
+  assert.ok(!mismatch.calls.some(c=>c[0]==='asset'));
 });
 
 test('a page reload preserves the checked plan for the same screen image',async()=>{
-  const page=ui();await page.choose('screen');await page.click('enter');
-  const reloaded=ui({session:page.session});await reloaded.choose('screen');
+  const page=ui();await page.choose('link-screen');await page.click('enter');
+  const reloaded=ui({session:page.session});await reloaded.choose('link-screen');
   assert.match(reloaded.message(),/已恢复/);await reloaded.click('iap');
   assert.ok(reloaded.calls.some(c=>c[0]==='iap'));
   assert.ok(!reloaded.calls.some(c=>c[0]==='app'));
@@ -97,10 +171,10 @@ test('a page reload preserves the checked plan for the same screen image',async(
 test('expired or mismatched records cannot bypass screen capacity checks',async()=>{
   for(const saved of [
     {sha256:'wrong',hardwareChecked:true,bootRequested:true,time:Date.now()},
-    {sha256:'38d27af61311f7eef782b0b6eb511f15b1f5ca61c3d50489dc026520563a1302',hardwareChecked:true,bootRequested:true,time:Date.now()-1800001},
+    {sha256:'9c306bd7830e61754fc0f06520614d41e96e1f5bff86bd791490008515a07111',hardwareChecked:true,bootRequested:true,time:Date.now()-1800001},
   ]){
     const session=storage();session.setItem('rainy75-screen-install-v1',JSON.stringify(saved));
-    const page=ui({session});await page.choose('screen');await page.click('iap');
+    const page=ui({session});await page.choose('link-screen');await page.click('iap');
     assert.match(page.message(),/容量核对记录/);assert.ok(!page.calls.some(c=>c[0]==='iap'));
   }
 });
@@ -116,7 +190,7 @@ test('already in IAP: probe and factory recovery can connect without an app devi
 
 test('unverified or mismatched screen capacity blocks the extended image before boot',async()=>{
   for(const config of [{capacity:null},{capacity:512},{series:12}]){
-    const page=ui(config);await page.choose('screen');await page.click('enter');
+    const page=ui(config);await page.choose('link-screen');await page.click('enter');
     assert.ok(!page.calls.some(c=>c[0]==='boot'));
     await page.click('iap');assert.ok(!page.calls.some(c=>c[0]==='iap'));
   }
@@ -147,17 +221,33 @@ async function image(folder,name){
 }
 
 test('all shipped firmware and artwork hashes match their manifests',async()=>{
-  for(const [folder,name] of [['screen','rainy75v2-ips-cat.bin'],['probe-screen','rainy75v2-ips-probe.bin'],['restore-screen','rainy75v2-ips-restore.bin']]){
+  for(const [folder,name] of [['link-screen','rainy75v2-ips-cat.bin'],['probe-screen','rainy75v2-ips-probe.bin'],['restore-screen','rainy75v2-ips-restore.bin']]){
     const {manifest,plan}=await image(folder,name);assert.equal(plan.target,'ips');
-    if(folder==='screen'){
+    if(folder==='link-screen'){
+      assert.equal(manifest.screenRevision,0x4365);
       for(const [name,hash] of [['CAT.BIN',manifest.assetSha256],['S1.GIF',manifest.s1Sha256]])
-        assert.equal(await protocol.sha256(await readFile(new URL('images/screen/'+name,root))),hash);
+        assert.equal(await protocol.sha256(await readFile(new URL('images/link-screen/'+name,root))),hash);
     }
   }
 });
 
-test('screen flash simulation writes and verifies every byte of the actual 4358 image',async()=>{
-  const {bytes,plan}=await image('screen','rainy75v2-ips-cat.bin');plan.hardwareChecked=true;
+test('4365 places Chinese menu code after the factory image',async()=>{
+  const {bytes,manifest}=await image('link-screen','rainy75v2-ips-cat.bin');
+  assert.equal(manifest.screenRevision,0x4365);
+  const factory=await readFile(new URL('factory/ips-0.02.bin',root));
+  const menu=manifest.menuCodeStart-0x08000000-manifest.applicationBase;
+  const code=manifest.codeStart-0x08000000-manifest.applicationBase;
+  assert.equal(menu,(factory.length+3)&~3);
+  assert.ok(bytes.subarray(menu,code).some(n=>n!==0xff));
+  assert.ok(bytes.subarray(factory.length,menu).every(n=>n===0xff));
+  for(let i=0;i<factory.length;++i){
+    if(manifest.patches.some(({fileOffset,bytes:n})=>i>=fileOffset&&i<fileOffset+n))continue;
+    if(factory[i]!==bytes[i])assert.fail('unexpected modification at '+i.toString(16));
+  }
+});
+
+test('screen flash simulation writes and verifies every byte of the actual 4365 image',async()=>{
+  const {bytes,plan}=await image('link-screen','rainy75v2-ips-cat.bin');plan.hardwareChecked=true;
   const writes=[],verify=[],events=[];
   const io={device:device(),exchange:async packet=>{
     events.push(packet[0]);
@@ -177,7 +267,7 @@ test('screen flash simulation writes and verifies every byte of the actual 4358 
 });
 
 test('corruption, a missing hardware check, and main IAP are rejected before erase',async()=>{
-  const {bytes,manifest,plan}=await image('screen','rainy75v2-ips-cat.bin');
+  const {bytes,manifest,plan}=await image('link-screen','rainy75v2-ips-cat.bin');
   const damaged=bytes.slice();damaged[100]^=1;
   await assert.rejects(protocol.validateBuild(damaged,manifest),/SHA-256/);
   await assert.rejects(protocol.validateBuild(bytes,{...manifest,target:'main'}));

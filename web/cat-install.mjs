@@ -3,20 +3,14 @@ import {AppClient,FlashClient} from './hid.mjs';
 import {crc16,sha256,sum16,validateBuild,validateGif} from './protocol.mjs';
 
 const $=id=>document.getElementById(id);
-const portable=true;
-const screenOnly=true;
-const defaultRevision=0x4358;
-const customRevision=0x4359;
+const screenRevision=0x4365;
+const defaultFolder='link-screen';
 const files={
-  screen:['screen','rainy75v2-ips-cat.bin','打字猫屏幕'],
+  [defaultFolder]:[defaultFolder,'rainy75v2-ips-cat.bin','打字猫雨青中文屏幕 4365（连接菜单）'],
   custom:['custom','rainy75v2-ips-cat.bin','自定义素材屏幕'],
   probe:['probe-screen','rainy75v2-ips-probe.bin','容量查询用屏幕固件'],
   'restore-screen':['restore-screen','rainy75v2-ips-restore.bin','原厂屏幕'],
 };
-if(screenOnly){
-  $('title').textContent='Rainy75 V2 打字猫 4358 · 仅刷屏幕';
-  $('install-notice').textContent='仅更新屏幕固件和素材，保留现有键盘主控。适用屏幕：Rainy75 V2 原装屏幕。';
-}
 let plan=null,flash=null,operation=false;
 const resumeKey='rainy75-screen-install-v1';
 function savePlan(){
@@ -88,16 +82,24 @@ const assetErrors={
   20:'找不到 CAT.BIN',
 };
 
+async function readThemeId(app){
+  let low;
+  try{low=await app.queryIps(25);}
+  catch(error){
+    // Default screens leave the custom theme registers unimplemented (RANGE).
+    if(error.status===5)return 0;
+    throw error;
+  }
+  return (low+(await app.queryIps(26))*65536)>>>0;
+}
+
 async function selectedTheme(app,m){
   const revision=await app.queryIps(18);
-  if(m.themeId===undefined){
-    if(m.screenRevision!==defaultRevision)throw Error('默认素材版本有误，请重新解压 4358 便携包。');
-    if(revision!==m.screenRevision)throw Error('请先安装默认 4358 屏幕固件，再上传默认素材。');
-    return;
-  }
-  if(revision!==customRevision)throw Error('请先安装本次生成的自定义屏幕固件。');
-  const id=(await app.queryIps(25) + (await app.queryIps(26))*65536)>>>0;
-  if(id!==m.themeId)throw Error('屏幕固件与本次素材不配套。请重新选择并烧录当前自定义屏幕固件。');
+  if(revision!==screenRevision||m.screenRevision!==screenRevision)
+    throw Error('请先安装配套的 4365 屏幕固件。');
+  const id=await readThemeId(app);
+  if(id!==(m.themeId??0))
+    throw Error('屏幕固件与所选素材不配套。请先安装对应的默认或自定义屏幕固件。');
 }
 
 $('inspect').onclick=()=>run(async()=>{
@@ -105,7 +107,6 @@ $('inspect').onclick=()=>run(async()=>{
   try{
     const version=await baseline(app.io).catch(()=>null);
     let text=version?'设备报告的主控版本 0.'+version[2]+(version[3]?'.'+version[3]:'')+'。':'未读取到主控版本。';
-    text+=' 本包仅更新屏幕。';
     try{
       const size=await app.queryIps(14),series=await app.queryIps(15);
       text+='\n屏幕 '+size+' KiB，系列 '+series+'。';
@@ -121,38 +122,33 @@ $('inspect').onclick=()=>run(async()=>{
         const state=await app.queryIps(9);
         const active=await app.queryIps(7);
         const total=await app.queryIps(10);
-        const input=screenOnly?(state&2?'检测到打字猫主控':'单键反馈模式'):
-          '主控按键状态'+(state&2?'已收到':'待接收');
-        text+='\n动画接管'+(active?'已启用':'等待 S1')+'，素材'+(state&1?'已校验':'待校验')+'，'+input+'，按键计数 '+total+'。';
-        if(portable||document.body.dataset.install==='repair'){
-          const revision=await app.queryIps(18);
-          if((revision>=0x4342&&revision<=defaultRevision)||revision===customRevision){
-            const error=await app.queryIps(16),pages=await app.queryIps(17);
-            text+='\n屏幕修订 '+revision.toString(16).toUpperCase()+'，素材错误码 '+error+'，素材缓存 '+pages+' 页。';
-            if(error&&assetErrors[error])text+=' '+assetErrors[error]+'。';
-            if(revision===defaultRevision)text+='\n最近一分钟 '+await app.queryIps(8)+' 次按键。';
-            if(revision>=0x4344&&active&&(state&1)){
-              const render=await app.queryIps(19),press=await app.queryIps(20);
-              text+='\n最近一次画面合成 '+render+' ms。';
-              if(press!==65535)text+=' 上次小屏收到按键到提交画面 '+press+' ms。';
-              if(revision>=0x4345&&press!==65535){
-                const pixels=await app.queryIps(21);
-                text+=' 首次更新 '+pixels+' 像素。';
-              }
-              if(revision>=0x4346&&press!==65535){
-                const transfer=await app.queryIps(22);
-                if(transfer!==65535)text+=' 该画面传输 '+transfer+' ms。';
-              }
-            }
-            if(revision>=0x4347){
-              const received=await app.queryIps(23),replaced=await app.queryIps(24);
-              text+='\n按键状态消息 '+received+' 条，接收队列溢出 '+replaced+' 条。';
-            }
-            if([0x4348,0x434F,0x4351,0x4353,0x4355,0x4357,customRevision].includes(revision)){
-              const id=(await app.queryIps(25)+(await app.queryIps(26))*65536)>>>0;
-              text+='\n自定义素材编号 '+id.toString(16).toUpperCase().padStart(8,'0')+'。';
+        text+='\n动画接管'+(active?'已启用':'等待 S1')+'，素材'+(state&1?'已校验':'待校验')+'，按键计数 '+total+'。';
+        const revision=await app.queryIps(18);
+        text+='\n屏幕修订 '+revision.toString(16).toUpperCase()+'。';
+        if(revision===screenRevision){
+          const error=await app.queryIps(16),pages=await app.queryIps(17);
+          text+=' 素材错误码 '+error+'，素材缓存 '+pages+' 页。';
+          if(error&&assetErrors[error])text+=' '+assetErrors[error]+'。';
+          const caps=await app.queryIps(27),mode=await app.queryIps(33);
+          text+='\nCAPS '+(caps===2?'ON':caps===1?'OFF':'--')+'。';
+          text+=' 键盘模式 '+(mode===1?'WIN':mode===2?'Mac':'等待配套主控')+'。';
+          const transport=await app.queryIps(3);
+          text+=' 连接模式 '+(['2.4G','USB','蓝牙 1','蓝牙 2','蓝牙 3'][transport]??'待读取')+'。';
+          text+='\nFn＋→ 菜单指令 '+await app.queryIps(28)+' 次，菜单'+(await app.queryIps(29)?'已打开':'已关闭')+'。';
+          text+=' 状态栏'+(await app.queryIps(32)?'显示':'隐藏')+'。';
+          const id=await readThemeId(app);
+          if(id)text+='\n自定义素材编号 '+id.toString(16).toUpperCase().padStart(8,'0')+'。';
+          if(active&&(state&1)){
+            const render=await app.queryIps(19),press=await app.queryIps(20);
+            text+='\n最近一次画面合成 '+render+' ms。';
+            if(press!==65535){
+              const pixels=await app.queryIps(21),transfer=await app.queryIps(22);
+              text+=' 上次按键到提交画面 '+press+' ms，首次更新 '+pixels+' 像素。';
+              if(transfer!==65535)text+=' 画面传输 '+transfer+' ms。';
             }
           }
+          const received=await app.queryIps(23),replaced=await app.queryIps(24);
+          text+='\n按键状态消息 '+received+' 条，接收队列溢出 '+replaced+' 条。';
         }
       }
     }catch{}
@@ -162,8 +158,8 @@ $('inspect').onclick=()=>run(async()=>{
 
 $('target').onchange=()=>{
   plan=null;$('confirm').checked=false;
-  if(portable&&['screen','custom'].includes($('target').value))
-    $('asset-profile').value=$('target').value;
+  const target=$('target').value;
+  if(target===defaultFolder||target==='custom')$('asset-profile').value=target;
   update();
 };
 $('prepare').onclick=()=>run(async()=>{
@@ -173,12 +169,14 @@ $('prepare').onclick=()=>run(async()=>{
   const [folder,file,label]=files[which];
   const [bin,m]=await Promise.all([bytes(folder+'/'+file),manifest(folder)]);
   const next=await validateBuild(bin,m);
-  const expected='ips';
-  if(next.target!==expected||(['screen','custom'].includes(which))!==(next.variant==='cat-v1'))
+  const cat=which===defaultFolder||which==='custom';
+  if(next.target!=='ips'||cat!==(next.variant==='cat-v1'))
     throw Error('固件目标与所选步骤不一致。');
-  if(portable&&which==='screen'&&(m.screenRevision!==defaultRevision||m.themeId!==undefined))
-    throw Error('默认屏幕固件版本有误，请重新解压 4358 便携包。');
-  if(which==='custom'&&(!Number.isInteger(m.themeId)||m.themeId<=0||m.themeId>0xffffffff||m.screenRevision!==customRevision))
+  if(which===defaultFolder&&(m.screenRevision!==screenRevision||m.themeId!==undefined||
+      !Number.isInteger(m.assetBytes)||m.assetBytes<=0||
+      !/^[a-f0-9]{64}$/.test(m.assetSha256)||!/^[a-f0-9]{64}$/.test(m.s1Sha256)))
+    throw Error('4365 屏幕镜像缺少配套素材信息，请重新解压。');
+  if(which==='custom'&&!validTheme(m))
     throw Error('自定义主题缺少配套编号。请重新运行素材生成工具。');
   plan=restorePlan({...next,label,which,recovery:which.startsWith('restore-'),bootRequested:false});
   $('confirm').checked=false;
@@ -273,42 +271,37 @@ async function writeAsset(app,name,data,progress){
 }
 
 $('upload').onclick=()=>run(async()=>{
-  const repair=document.body.dataset.install==='repair';
   if(!$('overwrite').checked)throw Error('请先确认写入打字猫素材。');
   const app=await AppClient.connect();
   try{
     if(await app.queryIps(13)!==0x4341)throw Error('屏幕尚未运行打字猫固件。');
-    if(repair&&await app.queryIps(18)!==0x4347)throw Error('请先刷入打字猫按键接收修复版，再补传素材。');
-    const folder=portable&&$('asset-profile').value==='custom'?'custom':'screen';
-    const [m,cat]=await Promise.all([manifest(folder),bytes(folder+'/CAT.BIN')]);
-    const gif=repair?null:await bytes(folder+'/S1.GIF');
-    if(cat.length!==m.assetBytes||await sha256(cat)!==m.assetSha256||
-        (gif&&await sha256(gif)!==m.s1Sha256))
-      throw Error('素材校验失败，请重新解压。');
-    if(gif)validateGif(gif);
-    if(portable)await selectedTheme(app,m);
-    await writeAsset(app,'CAT     BIN',cat,amount=>{$('progress').value=gif?amount/2:amount;say('正在写入猫和键盘素材。');});
-    if(gif)await writeAsset(app,'S1      GIF',gif,amount=>{$('progress').value=.5+amount/2;say('正在写入 S1 启动画面。');});
+    const folder=$('asset-profile').value==='custom'?'custom':defaultFolder;
+    const [m,cat,gif]=await Promise.all([manifest(folder),bytes(folder+'/CAT.BIN'),bytes(folder+'/S1.GIF')]);
+    if((folder==='custom'&&!validTheme(m))||(folder===defaultFolder&&m.themeId!==undefined)||
+        cat.length!==m.assetBytes||await sha256(cat)!==m.assetSha256||await sha256(gif)!==m.s1Sha256)
+      throw Error('素材校验失败，请检查所选的配套素材。');
+    validateGif(gif);
+    await selectedTheme(app,m);
+    await writeAsset(app,'CAT     BIN',cat,amount=>{$('progress').value=amount/2;say('正在写入猫和键盘素材。');});
+    await writeAsset(app,'S1      GIF',gif,amount=>{$('progress').value=.5+amount/2;say('正在写入 S1 启动画面。');});
     $('overwrite').checked=false;
-    if(portable){
-      let listed;
-      try{listed=await app.listFiles();}
-      catch{throw Error('素材已传完，文件列表未读回。切回 S1 后点「读取设备」，检查素材校验状态。');}
-      const sizes=new Map(listed.map(file=>[file.name.toUpperCase(),file.bytes]));
-      if(sizes.get('CAT.BIN')!==cat.length||sizes.get('S1.GIF')!==gif.length)
-        throw Error('素材已传完，设备文件大小不符。请检查存储空间和 USB 连接后重传。');
-    }
+    let listed;
+    try{listed=await app.listFiles();}
+    catch{throw Error('素材已传完，文件列表未读回。切回 S1 后点「读取设备」，检查素材校验状态。');}
+    const sizes=new Map(listed.map(file=>[file.name.toUpperCase(),file.bytes]));
+    if(sizes.get('CAT.BIN')!==cat.length||sizes.get('S1.GIF')!==gif.length)
+      throw Error('素材已传完，设备文件大小不符。请检查存储空间和 USB 连接后重传。');
     say('素材传输完成。切到 GIF 槽位 1；如果已在 S1，切走再切回来。按几次键，再点「读取设备」核对状态。');
   }finally{await app.close().catch(()=>{});}
 });
 
-update();
-if(portable){
-  manifest('custom').then(m=>{
-    if(m.screenRevision!==customRevision)return;
-    $('custom-firmware').disabled=false;
-    $('custom-assets').disabled=false;
-    $('custom-preview').hidden=false;
-  }).catch(()=>{});
+function validTheme(m){
+  return m.screenRevision===screenRevision&&Number.isInteger(m.themeId)&&m.themeId>0&&m.themeId<=0xffffffff;
 }
-
+update();
+manifest('custom').then(m=>{
+  if(!validTheme(m))return;
+  $('custom-firmware').disabled=false;
+  $('custom-assets').disabled=false;
+  $('custom-preview').hidden=false;
+}).catch(()=>{});

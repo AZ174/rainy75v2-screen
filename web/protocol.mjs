@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-export const VID=0x36b0,APP_PID=0x3075,MAIN_CAP=0x4350,IPS_CAP=0x5536;
+export const VID=0x36b0,APP_PID=0x3075;
 export const sum16=b=>b.reduce((s,v)=>(s+v)&65535,0);
 export function frame(sub,a=0,b=0,c=0,payload=[]){
  const p=new Uint8Array(11+payload.length);if(p.length>255)throw Error('Packet too large');
@@ -14,9 +14,6 @@ export function parseAck(p,{allowLegacy=true}={}){
  return {sub:p[7],status:p[8],value:p[9]|p[10]<<8,legacyChecksum:!valid};
 }
 export function crc16(bytes){let crc=65535;for(const v of bytes){crc^=v<<8;for(let i=0;i<8;i++)crc=(crc&32768?crc<<1^0x1021:crc<<1)&65535;}return crc;}
-export function localSeconds(ms=Date.now(),timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone){const a=new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(ms)).split(':').map(Number);return a[0]*3600+a[1]*60+a[2];}
-export const timeDifference=(a,b)=>((a-b+129600)%86400)-43200;
-export function decodeTime(raw){if(raw===0xffffffff)return null;const s=raw.toString(16).padStart(6,'0');if(!/^\d{6}$/.test(s))return null;const h=+s.slice(0,2),m=+s.slice(2,4),v=+s.slice(4,6);return h<24&&m<60&&v<60?{seconds:h*3600+m*60+v,text:`${s.slice(0,2)}:${s.slice(2,4)}:${s.slice(4,6)}`}:null;}
 export function validateGif(bytes){
  const signature=new TextDecoder().decode(bytes.subarray(0,6));
  if(!['GIF87a','GIF89a'].includes(signature)||bytes.length<13||bytes.length>4*1024*1024||((bytes[6]|bytes[7]<<8)!==320)||((bytes[8]|bytes[9]<<8)!==172))throw Error('请选择 320×172、大小不超过 4MiB 的 GIF');

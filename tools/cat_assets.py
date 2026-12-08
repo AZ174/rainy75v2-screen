@@ -1,5 +1,4 @@
 """Pack native-size prototype layers for the AT32 renderer. SPDX-License-Identifier: MIT."""
-import argparse
 import binascii
 import json
 import struct
@@ -8,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops
 
 
 KEY_CODES = {f'Key{c}':4+i for i,c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZ')}
@@ -28,8 +27,7 @@ WEATHERS = ('spring','summer','autumn','winter','day','rain','night')
 MODE_LABELS = {'mode-wired':'有线','mode-wireless':'无线','mode-bluetooth':'蓝牙'}
 NATIVE_LAYOUT_LAYERS = {'stats-labels','wpm',*MODE_LABELS}
 LAYOUT_LAYERS = NATIVE_LAYOUT_LAYERS | {'paws-empty','paws-full'}
-DEFAULT_SCREEN_REVISION = 0x4358
-CUSTOM_SCREEN_REVISION = 0x4359
+SCREEN_REVISION = 0x4365
 ASSETS = (
     *WEATHERS, 'desk', 'body', 'body-ear', 'rest-left', 'rest-right', 'tap-mouth',
     'blush', 'sweat', 'glasses', 'sleeping', 'wink-eye', 'heart', 'star','crown',
@@ -123,15 +121,7 @@ def number_rows(values, fmt, width=20):
     return '\n'.join('  '+','.join(fmt(x) for x in values[i:i+width])+',' for i in range(0,len(values),width))
 
 
-def label_asset(label,font,size):
-    im=Image.new('RGBA',(320,172))
-    face=ImageFont.truetype(font, size)
-    draw=ImageDraw.Draw(im)
-    draw.text((0,0),label,font=face,fill='#21394a',stroke_width=0)
-    return im.crop(im.getbbox()).convert('RGBA')
-
-
-def layout_artwork(name, image, face=None):
+def layout_artwork(name, image):
     if name not in LAYOUT_LAYERS:
         return image
     placed = Image.new('RGBA', image.size)
@@ -144,43 +134,14 @@ def layout_artwork(name, image, face=None):
             layer.putalpha(alpha)
             placed.alpha_composite(layer, dest=(x, y))
 
-    def label(part, words, x, y, width, height, color):
-        if face is None:
-            resize(part, x, y, width, height)
-            return
-
-        # Fit the typeface to the native pixel grid before applying coverage levels.
-        for font in (face, face.font_variant(size=face.size-1)):
-            left, top, right, bottom = font.getbbox(words)
-            mask = Image.new('L', (right-left, bottom-top))
-            ImageDraw.Draw(mask).text((-left, -top), words, font=font, fill=255)
-            box = mask.getbbox()
-            if box and box[2]-box[0] <= width and box[3]-box[1] <= height:
-                mask = mask.crop(box)
-                break
-        else:
-            resize(part, x, y, width, height)
-            return
-        mask = mask.point(lambda value: 85*round(value/85))
-        layer = Image.new('RGBA', mask.size, color)
-        layer.putalpha(mask)
-        placed.alpha_composite(layer, dest=(x+(width-mask.width)//2, y+(height-mask.height)//2))
-
     if name == 'stats-labels':
-        label(image.crop((0, 0, 60, 172)), '连击', 12, 119, 24, 14, '#39586a')
-        label(image.crop((60, 0, 320, 172)), '最高', 75, 119, 24, 14, '#39586a')
+        resize(image.crop((0, 0, 60, 172)), 12, 119, 24, 14)
+        resize(image.crop((60, 0, 320, 172)), 75, 119, 24, 14)
     elif name == 'wpm':
-        label(image, '词/分', 285, 4, 27, 13, '#d6f3ee')
+        resize(image, 285, 4, 27, 13)
     elif name in MODE_LABELS:
-        if name == 'mode-wired' and face is not None:
-            draw = ImageDraw.Draw(placed)
-            draw.rounded_rectangle((73, 4, 83, 11), radius=2, outline='#d6f3ee')
-            draw.rectangle((78, 12, 78, 15), fill='#d6f3ee')
-            draw.line((76, 5, 76, 7), fill='#d6f3ee')
-            draw.line((80, 5, 80, 7), fill='#d6f3ee')
-        else:
-            resize(image.crop((0, 0, 74, 172)), 73, 4, 11, 12)
-        label(image.crop((74, 0, 320, 172)), MODE_LABELS[name], 88, 4, 23, 12, '#d6f3ee')
+        resize(image.crop((0, 0, 74, 172)), 73, 4, 11, 12)
+        resize(image.crop((74, 0, 320, 172)), 88, 4, 23, 12)
     elif name in ('paws-empty', 'paws-full'):
         # Separate the five original badges in their gaps before tightening the row.
         edges = (0, 29, 50, 70, 91, 320)
@@ -258,11 +219,10 @@ def weather_assets(stream, folder):
     return definitions
 
 
-def generate(folder, out, font, *, glyph_folder=None, theme_id=None, native_layout=()):
+def generate(folder, out, *, glyph_folder, theme_id, native_layout):
     keys=json.loads((folder/'keys.json').read_text(encoding='utf8'))
     combined=[]
     sprites={}
-    status_face = ImageFont.truetype(font, 12) if font is not None and theme_id is None else None
     def add(name, im, colors):
         box,palette,bits=pack_sprite(im,colors)
         sprites[name]=(len(combined),box,palette,bits)
@@ -272,7 +232,7 @@ def generate(folder, out, font, *, glyph_folder=None, theme_id=None, native_layo
             layer=Image.open(glyph_folder/f'layout-{name}.png').convert('RGBA')
         else:
             image=Image.open(folder/f'{name}.png').convert('RGBA')
-            layer=layout_artwork(name,image,status_face)
+            layer=layout_artwork(name,image)
         add(name,layer,64 if name in WEATHERS or name=='desk' else 28)
     for code in keys:
         for side in ('left','right'):
@@ -281,10 +241,10 @@ def generate(folder, out, font, *, glyph_folder=None, theme_id=None, native_layo
                 add(sprite,Image.open(folder/f'{sprite}.png'),12)
         keycap='cap-'+code
         add(keycap,Image.open(folder/f'{keycap}.png'),4)
-    for code, name in HAN.items():
+    for code in HAN:
         for size in (7,24):
             sprite=f'glyph-{code}-{size}'
-            image=Image.open(glyph_folder/f'{sprite}.png') if glyph_folder else label_asset(name,font,size)
+            image=Image.open(glyph_folder/f'{sprite}.png')
             add(sprite,image,8)
     stream=bytearray(); embedded=bytearray(); palettes=[]; meta=[]
     defines=[]; key_lines=[]; glyph_lines=[]; palette_at={}
@@ -321,7 +281,7 @@ def generate(folder, out, font, *, glyph_folder=None, theme_id=None, native_layo
     payload = bytes(stream)
     out.with_name('CAT.BIN').write_bytes(payload)
     result=['/* Automatically generated from the approved native-size artwork. */',
-            f'#define CAT_SCREEN_REVISION 0x{(CUSTOM_SCREEN_REVISION if theme_id is not None else DEFAULT_SCREEN_REVISION):04x}u',
+            f'#define CAT_SCREEN_REVISION 0x{SCREEN_REVISION:04x}u',
             *([f'#define CAT_THEME_ID 0x{theme_id:08x}u'] if theme_id is not None else []),
             *defines,*clip_definitions,
             f'#define CAT_PAGE_BYTES {CAT_PAGE_BYTES}u',
@@ -339,13 +299,3 @@ def generate(folder, out, font, *, glyph_folder=None, theme_id=None, native_layo
     for name in ASSETS:
         print(f'{name:15} {len(sprites[name][3]):6}')
     print('Keyboard key sprites',sum(len(v[3]) for k,v in sprites.items() if k.startswith('key-')))
-
-
-if __name__=='__main__':
-    ap=argparse.ArgumentParser()
-    ap.add_argument('folder',type=Path)
-    ap.add_argument('output',type=Path)
-    ap.add_argument('--font',default='C:/Windows/Fonts/msyhbd.ttc')
-    args=ap.parse_args()
-    generate(args.folder,args.output,args.font)
-

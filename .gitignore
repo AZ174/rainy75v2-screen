@@ -2,6 +2,7 @@
 /artwork/edit/
 /artwork/builds/
 /images/custom/
+/build/
 __pycache__/
 *.py[cod]
 *.log

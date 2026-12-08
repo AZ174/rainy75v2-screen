@@ -2,11 +2,13 @@
 
 ## 程序源码
 
-本项目基于 [rainy75v2-tft](https://github.com/xixiaotiam1219-lab/rainy75v2-tft)。固件补丁源码、构建工具、网页工作台及说明文档沿用根目录 [LICENSE](LICENSE) 中的 MIT 许可，保留原作者署名。
+本仓库 Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday/rainy75v2-bongocat-screen)，上游固件项目为 [rainy75v2-tft](https://github.com/xixiaotiam1219-lab/rainy75v2-tft)。固件补丁源码、构建工具、网页工作台及说明文档沿用根目录 [LICENSE](LICENSE) 中的 MIT 许可，保留原作者署名。
 
 ## 原厂固件
 
 `factory/ips-0.02.bin`、原厂恢复镜像，以及 `images/` 中衍生固件所包含的原厂程序，归 WOB 和相关权利人所有。这些二进制不因随包提供而适用 MIT 许可。
+
+`factory/main-0.71.bin` 来自 [WOBHub](https://www.wobwxe.com/) 的 Rainy75 V2 固件资源 20261124-1，同样归原权利人所有。主控测试工作台沿用本机提供的《RAINY75 V2烧录工具》的 WCH 升级包格式和流程。
 
 ## 视觉素材
 

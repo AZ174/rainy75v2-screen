@@ -6,21 +6,21 @@
   <title>Rainy75 V2 打字猫工作台</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-install="portable" data-screen-only="true">
+<body>
 <main>
   <section aria-labelledby="title">
-    <h2 id="title">Rainy75 V2 打字猫 4358</h2>
+    <h2 id="title">Rainy75 V2 打字猫 · 屏幕工作台</h2>
     <p>关闭 WOBHub 和其他键盘工具，用 USB 数据线直连键盘本体并切到有线模式。</p>
-    <p><a href="../manual/START-HERE.txt">安装与恢复说明</a> · <a href="../manual/ASSETS.txt">素材替换说明</a> · <a href="gif.html">自定义 GIF 上传</a> · <a id="custom-preview" href="../images/custom/preview.png" hidden>自定义预览</a></p>
+    <p><a href="../manual/START-HERE.txt">安装与恢复说明</a> · <a href="../manual/ASSETS.txt">素材替换说明</a> · <a href="gif.html">小屏素材上传</a> · <a href="main-071.html">0.71 主控工作台</a> · <a id="custom-preview" href="../images/custom/preview.png" hidden>自定义预览</a></p>
     <button id="inspect" type="button">读取设备</button>
     <output id="result" role="status" aria-live="polite">尚未连接。请先读取设备。</output>
   </section>
   <section aria-labelledby="flash-heading">
     <h3 id="flash-heading">固件安装</h3>
-    <p id="install-notice">仅更新屏幕固件和素材，保留现有键盘主控。适用屏幕：Rainy75 V2 原装屏幕。</p>
+    <p id="install-notice">此页用于原装屏幕固件和素材。更新键盘主控请打开上方的 0.71 主控工作台。</p>
     <label>选择固件
       <select id="target">
-        <option value="screen">打字猫屏幕 4358</option>
+        <option value="link-screen">打字猫雨青中文屏幕 4365（连接菜单）</option>
         <option value="custom" id="custom-firmware" disabled>自定义素材屏幕（生成后可选）</option>
         <option value="probe">容量查询用屏幕固件（原厂屏幕 0.02 无法读取时）</option>
         <option value="restore-screen">恢复原厂屏幕 0.02</option>
@@ -40,7 +40,7 @@
     <h3 id="asset-heading">安装小屏素材</h3>
     <label>选择配套素材
       <select id="asset-profile">
-        <option value="screen">默认素材 4358</option>
+        <option value="link-screen">默认素材 4365</option>
         <option value="custom" id="custom-assets" disabled>当前自定义素材</option>
       </select>
     </label>

@@ -8,6 +8,7 @@ typedef struct { u32 start; u16 palette, x, y, w, h, palette_bytes; } CatSprite;
 typedef struct { u16 code, x, y; u8 left, right, cap, hide_left, hide_right; } CatKey;
 typedef struct { u16 code; u8 small, large; } CatGlyph;
 #include "cat_assets.h"
+#include "cat_menu_zh.h"
 
 const RainyThemeSlot r75_theme __attribute__((section(".rodata.r75_theme"),used)) = R75_THEME_INIT;
 #define R32(a) (*(volatile u32*)(a))
@@ -28,11 +29,17 @@ const RainyThemeSlot r75_theme __attribute__((section(".rodata.r75_theme"),used)
 #define BATTERY_SHIFT 1
 #define MODE_LEFT_LINE (67+BATTERY_SHIFT)
 #define MODE_RIGHT_LINE 119
-#define RATE_SHIFT 13
-#define COUNTER_X 126
-#define COUNTER_W 50
-#define COUNTER_H 19
-#define RATE_BAR_X (COUNTER_X+COUNTER_W)
+#define CAPS_SYNC_TIMEOUT_MS 4000u
+#define MENU_IDLE_MS 11000u
+#define MENU_BAND_ROWS 16u
+#define STATUS_ROWS 20u
+#define STATUS_BAND_ROWS 5u
+#define PANEL_BRIGHTNESS R8(0x2003edacu)
+#define SET_PANEL_BRIGHTNESS ((void(*)(unsigned))0x0805acadu)
+
+enum { MENU_CLOSED, MENU_SCREEN, MENU_LIGHT, MENU_EFFECT, MENU_VOLUME, MENU_MEDIA,
+       MENU_SCREEN_EDIT, MENU_LIGHT_EDIT, MENU_EFFECT_EDIT, MENU_VOLUME_EDIT, MENU_MEDIA_EDIT,
+       MENU_LAYOUT, MENU_CONNECTION, MENU_LAYOUT_EDIT, MENU_CONNECTION_EDIT };
 #define PAW_PIXELS (PAW_W*PAW_H)
 #define CARD_PIXELS (CARD_W*CARD_H)
 #define FRAME_PIXELS (WIDTH*HEIGHT)
@@ -62,20 +69,22 @@ static struct {
         u8 *bytes;
         u32 page, last;
     } slots[CACHE_SLOTS];
-    u16 *surface;
+    u16 *surface, *menu_buffer, *bar_buffer;
     u32 object, next_frame, next_open, weather_start, cache_tick;
-    u32 drawn_total, backdrop_elapsed, counter_total;
-    u32 visit, action_at, bird_at;
+    u32 drawn_total, backdrop_elapsed, caps_sync_at, menu_started;
+    u32 visit, action_at, bird_at, menu_status, bar_status;
     u16 leaf_at[2], outgoing_leaf[2];
     u16 shown_actor, outgoing_actor;
     u16 render_ms, press_ms, press_pixels, press_transfer_ms;
     short body_pose;
     u8 active, suspended, known, battery, charge, mode, clock_started, paw_cached, last_face;
     u8 asset_ready, file_open, asset_error, cache_slots, input_dirty, card_pending;
-    u8 backdrop_stage, band_y, clip_paw, last_ear, press_transfer_pending, counter_pose;
+    u8 backdrop_stage, band_y, clip_paw, last_ear, press_transfer_pending;
+    u8 caps_synced, native_caps, menu_seen, menu_active, menu_value, menu_y, menu_clip, menu_rows;
+    u8 bar_hidden, bar_ready, bar_y;
     u8 scene_seen, worn, outgoing_hat, action_done, bird_pass, bird_on_frame;
 } ui;
-_Static_assert(2u*(PAW_PIXELS+2u*CARD_PIXELS+COUNTER_W*COUNTER_H)<=FRAME_PIXELS,
+_Static_assert(2u*(PAW_PIXELS+2u*CARD_PIXELS)<=FRAME_PIXELS,
                "Caches and partial uploads must fit the native indexed surface");
 _Static_assert(PAW_PIXELS<=PAW_Y*WIDTH+PAW_X,"Packing the paw rectangle must not overlap its source rows");
 _Static_assert(PAW_PIXELS<=FIRST_BAND*WIDTH,"Packing must leave any pending LCD band intact");
@@ -93,6 +102,8 @@ typedef struct {
 static CatReport reports[REPORT_QUEUE_SIZE];
 static volatile u8 report_in, report_out;
 static volatile u16 received_reports, replaced_reports;
+static volatile u8 controller_caps, bar_request, os_mode; /* 0 unknown, 1 WIN, 2 Mac */
+static volatile u16 menu_message; /* Generation and menu value from the UART ISR. */
 
 static u32 clock_ms(void)
 {
@@ -295,6 +306,10 @@ static void pixel(u16 *frame, int x, int y, u16 color, unsigned alpha)
 {
     if ((unsigned)x >= WIDTH || (unsigned)y >= HEIGHT) return;
     if (ui.clip_paw && (x<PAW_X || y<PAW_Y)) return;
+    if (ui.menu_clip) {
+        y-=ui.menu_y;
+        if ((unsigned)y>=ui.menu_rows) return;
+    }
     u16 *p = frame + (unsigned)y*WIDTH + x;
     *p = mix565(*p,color,alpha);
 }
@@ -445,6 +460,12 @@ static void fill(u16 *frame, int x, int y, int w, int h, u16 color, unsigned alp
     if (right>WIDTH) right=WIDTH;
     if (bottom>HEIGHT) bottom=HEIGHT;
     if (right<=x) return;
+    if (ui.menu_clip) {
+        y-=ui.menu_y;
+        bottom-=ui.menu_y;
+        if (y<0) y=0;
+        if (bottom>ui.menu_rows) bottom=ui.menu_rows;
+    }
     for (int row=y;row<bottom;++row)
         color_span(frame+(unsigned)row*WIDTH+x,(unsigned)(right-x),color,alpha);
 }
@@ -654,64 +675,191 @@ static void battery_text(u16 *frame, const char *label)
     }
 }
 
-static unsigned coin_pose(u32 now)
+/* 0 = unknown, 1 = unlocked, 2 = locked. Full reports and live host
+ * sync can reflect LED changes between stock key notifications. */
+static unsigned caps_status(u32 now)
 {
-    unsigned phase=(now-cat.last_at)/32u;
-    return cat.total && phase<4 ? phase+1 : 0;
+    if (controller_caps) return controller_caps;
+    if (cat.bridge) return 1u+cat.caps;
+    if (ui.caps_synced && now-ui.caps_sync_at>=CAPS_SYNC_TIMEOUT_MS)
+        ui.caps_synced=0;
+    return ui.caps_synced ? ui.caps_synced : ui.native_caps;
 }
 
-static void typing_counter(u16 *tile, unsigned stride, unsigned pose)
+#define MENU_CODE __attribute__((section(".cat_menu.text"),noinline))
+
+enum { MENU_HAN_FULL, MENU_HAN_FOOTER };
+
+static MENU_CODE void han(u16 *frame,const char *label,int x,int y,
+                          int centered,int style,u16 color)
 {
-    static const char shape[15][12]={
-        "...11111...",
-        "..1444441..",
-        ".144333321.",
-        ".143333321.",
-        "14335233321",
-        "14335433321",
-        "14335433321",
-        "14335433321",
-        "14335433321",
-        "14335433321",
-        "14335233321",
-        ".123333321.",
-        ".122333221.",
-        "..1222221..",
-        "...11111...",
+    static const u32 fn_prefix[]={
+        0x1f000,0x10000,0x10784,0x1e444,0x1045f,0x10444,0x10444,
     };
-    static const u16 colors[]={RGB(176,81,12),RGB(245,153,17),
-                               RGB(255,210,39),RGB(255,248,153),RGB(211,111,11)};
-    static const u8 widths[]={11,9,5,0,11}, tops[]={2,1,0,0,2};
-    for (unsigned y=0;y<COUNTER_H;++y) color_span(tile+y*stride,COUNTER_W,RGB(35,58,74),16);
-    unsigned width=widths[pose];
-    for (unsigned y=0;width && y<15;++y) {
-        u16 *row=tile+(tops[pose]+y)*stride+10-width/2;
-        for (unsigned x=0;x<width;++x) {
-            char c=shape[y][x*10/(width-1)];
-            if (c!='.') row[x]=colors[c-'1'];
+    const int footer=style==MENU_HAN_FOOTER;
+    const int advance=footer?15:16;
+    const int space=footer?3:4;
+    int width=footer?21:0;
+    for (const char *c=label;*c;++c) width+=*c==' '?space:advance;
+    if (centered) x-=width/2;
+    if (footer) {
+        for (unsigned row=0;row<N(fn_prefix);++row)
+            for (int col=0;col<17;++col)
+                if (fn_prefix[row]&(1u<<(16-col)))
+                    pixel(frame,x+col,y+4+(int)row,color,16);
+        x+=21;
+    }
+    for (;*label;++label) {
+        unsigned c=(u8)*label;
+        if (c==' ') { x+=space; continue; }
+        const u16 *glyph=menu_glyphs[c-33u];
+        for (int row=0;row<14;++row) {
+            const u16 bits=glyph[row];
+            for (int col=0;col<14;++col)
+                if (bits&(1u<<(13-col)))
+                    pixel(frame,x+col,y+row,color,16);
         }
+        x+=advance;
     }
-    if (pose) {
-        unsigned x=(cat.total&1u) ? 2 : 17;
-        unsigned y=3u+pose;
-        tile[y*stride+x]=colors[3];
-        tile[y*stride+x-1]=tile[y*stride+x+1]=gold;
-        tile[(y-1)*stride+x]=tile[(y+1)*stride+x]=gold;
-        tile[(13u-pose)*stride+19u-x]=colors[2];
-    }
-    char label[7];
-    unsigned count=to_decimal(label,cat.total,9999);
-    for (unsigned i=0;i<count;++i) {
-        const u8 *glyph=cache_font[glyph_index((u8)label[i])];
-        for (unsigned y=0;y<7;++y) {
-            u16 *row=tile+(6+y)*stride+23+6*i;
-            for (unsigned x=0;x<(i==4?3u:5u);++x) {
-                if (glyph[y] & (16u>>(i==4?2u*x:x))) row[x]=cream;
-            }
+}
+
+static MENU_CODE unsigned connection_choice(void)
+{
+    if (!ui.known || ui.mode>4u) return 5;
+    if (ui.mode<=1u) return 1u-ui.mode;
+    return ui.mode;
+}
+
+static MENU_CODE const char *choice_label(unsigned layout,unsigned choice)
+{
+    static const char *const modes[]={"USB","2.4G","BT 1","BT 2","BT 3","--"};
+    return layout?(choice==0?"WIN":choice==1?"MAC":"--"):modes[choice];
+}
+
+static MENU_CODE void draw_menu(u16 *frame,unsigned view)
+{
+    static const char *const names[]={
+        ZH_SCREEN,ZH_LIGHT,ZH_EFFECT,ZH_VOLUME,ZH_MEDIA,ZH_LAYOUT,ZH_CONNECTION,
+    };
+    static const char *const controls[]={
+        ZH_SCREEN_KEYS,ZH_LIGHT_KEYS,ZH_EFFECT_KEYS,ZH_VOLUME_KEYS,ZH_MEDIA_KEYS,ZH_SELECT,
+    };
+    static const char *const results[3][4]={
+        {ZH_EFFECT,ZH_EFFECT_NEXT,ZH_EFFECT_PREV,ZH_EFFECT_COLOR},
+        {ZH_VOLUME,ZH_VOLUME_UP,ZH_VOLUME_DOWN,ZH_VOLUME_MUTE},
+        {ZH_MEDIA,ZH_MEDIA_PREV,ZH_MEDIA_NEXT,ZH_MEDIA_PLAY},
+    };
+    const unsigned page=view>>4, detail=view&15u;
+    const unsigned chooser=page>=MENU_LAYOUT_EDIT;
+    const unsigned layout=page==MENU_LAYOUT_EDIT;
+    const unsigned edit=chooser || (page>=MENU_SCREEN_EDIT && page<=MENU_MEDIA_EDIT);
+    const unsigned row=chooser?5u+!layout:page>=MENU_LAYOUT?5u+(page==MENU_CONNECTION):
+                       edit?page-MENU_SCREEN_EDIT:page-MENU_SCREEN;
+    const unsigned os=os_mode;
+    const unsigned current=layout?(os?os-1u:2u):connection_choice();
+    const u16 panel=RGB(23,42,57), edge=RGB(84,126,145), active=RGB(178,226,224);
+
+    rounded(frame,9,23,302,142,9,edge);
+    rounded(frame,10,24,300,140,8,panel);
+    fill(frame,20,48,280,1,edge,16);
+    if (edit) han(frame,names[row],22,30,0,MENU_HAN_FULL,top_ink);
+    else text(frame,"MENU",22,32,2,10,64,0,top_ink);
+
+    if (chooser) {
+        const unsigned count=layout?2u:5u;
+        for (unsigned i=0;i<count;++i) {
+            const int y=52+17*(int)i;
+            const u16 color=i==detail?panel:top_ink;
+            if (i==detail) rounded(frame,20,y,280,16,4,active);
+            text(frame,choice_label(layout,i),31,y+3,1,10,64,0,color);
+            if (i==current) rounded(frame,278,y+4,8,8,4,i==detail?panel:active);
         }
+    } else if (!edit) {
+        const unsigned first=row>=5u?row-4u:0u;
+        for (unsigned j=0;j<5u;++j) {
+            const unsigned i=first+j;
+            const int y=52+17*(int)j;
+            const u16 color=i==row?panel:top_ink;
+            if (i==row) rounded(frame,20,y,280,16,4,active);
+            han(frame,names[i],31,y+1,0,MENU_HAN_FULL,color);
+            if (i>=5u) text(frame,choice_label(i==5u,i==5u?(os?os-1u:2u):current),
+                           254,y+3,1,10,56,1,color);
+        }
+        if (detail) {
+            fill(frame,290,55,2,78,edge,16);
+            fill(frame,290,55+first*11u,2,56,top_ink,16);
+        }
+    } else if (row<=1) {
+        const unsigned maximum=row==0?100u:5u;
+        const unsigned value=row==0?PANEL_BRIGHTNESS:detail;
+        char label[6];
+        unsigned n=to_decimal(label,value,maximum);
+        if (row==0) { label[n]='%'; label[n+1]=0; }
+        text(frame,label,160,67,4,26,112,1,active);
+        fill(frame,50,106,220,8,edge,16);
+        fill(frame,50,106,(value>maximum?maximum:value)*220u/maximum,8,active,16);
+    } else {
+        han(frame,results[row-2u][detail&3u],160,82,1,MENU_HAN_FULL,active);
     }
-    ui.counter_total=cat.total;
-    ui.counter_pose=(u8)pose;
+
+    fill(frame,20,139,280,1,edge,16);
+    han(frame,chooser?ZH_CHOICE_KEYS:controls[edit?row:5u],160,145,1,MENU_HAN_FOOTER,top_ink);
+}
+
+static void menu_update(unsigned value,u32 now)
+{
+    const unsigned page=value>>4, action=value&15u;
+    ui.menu_started=now;
+    ui.menu_active=page!=MENU_CLOSED;
+    ui.menu_value=(u8)value;
+    ui.menu_y=0;
+    ui.input_dirty=1;
+    if (page==MENU_SCREEN_EDIT && action) {
+        const int brightness=PANEL_BRIGHTNESS;
+        int next=action==3u?100:brightness+(action==1u?10:-10);
+        if (next<20) next=20;
+        if (next>100) next=100;
+        if (next!=brightness) SET_PANEL_BRIGHTNESS((unsigned)next);
+    }
+}
+
+static MENU_CODE void os_badge(u16 *frame)
+{
+    const unsigned mode=os_mode;
+    if (!mode) return;
+
+    rounded(frame,176,2,49,15,3,RGB(56,79,96));
+    if (mode==1) {
+        text(frame,"WIN",200,5,1,9,45,1,top_ink);
+        return;
+    }
+
+    /* The shared ASCII font folds lower case. Draw the lower-case letters
+     * in Mac explicitly to keep the status label in its usual casing. */
+    static const u8 ac[7][2]={{0,0},{0,0},{14,14},{1,16},{15,16},{17,17},{15,14}};
+    text(frame,"M",192,5,1,9,5,0,top_ink);
+    for (unsigned row=0;row<7u;++row)
+        for (unsigned letter=0;letter<2u;++letter)
+            for (unsigned col=0;col<5u;++col)
+                if (ac[row][letter]&(16u>>col))
+                    fill(frame,198+(int)(letter*6u+col),5+(int)(row*9u+3u)/7,1,
+                         (int)((row+1u)*9u+3u)/7-(int)(row*9u+3u)/7,top_ink,16);
+}
+
+static MENU_CODE void connection_badge(u16 *frame,unsigned mode)
+{
+    static const u16 icons[][12]={
+        {0x000, 0x0f8, 0x306, 0x401, 0x0f8, 0x104, 0x000, 0x070, 0x088, 0x000, 0x020, 0x000}, /* Wi-Fi */
+        {0x3fe, 0x489, 0x489, 0x489, 0x401, 0x401, 0x401, 0x3fe, 0x020, 0x020, 0x020, 0x020}, /* Original wired icon */
+        {0x020, 0x030, 0x028, 0x124, 0x0a8, 0x070, 0x070, 0x0a8, 0x124, 0x028, 0x030, 0x020}, /* Bluetooth */
+    };
+    const unsigned icon=mode<2u?mode:2u;
+    const int x=icon==0?75:icon==1?78:88;
+    for (unsigned row=0;row<N(icons[0]);++row)
+        for (unsigned col=0;col<11u;++col)
+            if (icons[icon][row]&(1u<<(10u-col)))
+                pixel(frame,x+(int)col,4+(int)row,top_ink,16);
+    if (icon<2u) text(frame,icon?"USB":"2.4G",x+15,5,1,9,24,0,top_ink);
 }
 
 static void status(u16 *frame,u32 now)
@@ -731,44 +879,21 @@ static void status(u16 *frame,u32 now)
     battery_text(frame,label);
     fill(frame,MODE_LEFT_LINE,4,1,12,RGB(103,129,142),16);
     fill(frame,MODE_RIGHT_LINE,4,1,12,RGB(103,129,142),16);
-    if (ui.known && ui.mode<=4) {
-        static const u8 icons[]={CAT_MODE_WIRELESS,CAT_MODE_WIRED,CAT_MODE_BLUETOOTH,CAT_MODE_BLUETOOTH,CAT_MODE_BLUETOOTH};
-        unsigned id=icons[ui.mode];
-        const CatSprite *mode=&sprites[id];
-        int x=MODE_LEFT_LINE+1+(MODE_RIGHT_LINE-MODE_LEFT_LINE-1-mode->w)/2;
-        sprite(frame,id,x-mode->x,0,0,16,WIDTH);
-    }
+    if (ui.known && ui.mode<=4) connection_badge(frame,ui.mode);
     if (ui.known && ui.charge) {
         static const u8 bolt[]={3,7,14,31,63,14,28,48};
         for (unsigned y=0;y<N(bolt);++y) {
             for (unsigned x=0;x<6;++x) {
                 if (bolt[y] & (32u>>x))
-                    frame[(6+y)*WIDTH+16+BATTERY_SHIFT+x]=RGB(255,196,26);
+                    pixel(frame,16+BATTERY_SHIFT+(int)x,6+(int)y,RGB(255,196,26),16);
             }
         }
     }
-    typing_counter(frame+COUNTER_X,WIDTH,coin_pose(now));
-    int bar_x=RATE_BAR_X+(cat.total>9999u ? 7 : cat.total>=1000u ? 1 : 0);
-    int bar_width=(cat.caps?245:257)-RATE_SHIFT-bar_x;
-    fill(frame,bar_x,8,bar_width,4,RGB(73,97,112),16);
-    unsigned rate=cat.rate>300u ? 300u : cat.rate;
-    unsigned extent=rate<=18u ? rate : 18u+((bar_width-18)*(rate-18u)+281u)/282u;
-    fill(frame,bar_x,8,extent,4,rate>=260u?gold:mint,16);
-    if(cat.caps) {
-        const CatSprite *glyph=&sprites[CAT_CAPS];
-        rounded(frame,247-RATE_SHIFT,4,13,11,2,RGB(211,242,223));
-        sprite(frame,CAT_CAPS,247-RATE_SHIFT+(13-glyph->w)/2-glyph->x,
-               4+(11-glyph->h)/2-glyph->y,0,16,WIDTH);
-    }
-    unsigned n=to_decimal(label,cat.rate,999);
-    int rate_width=n==4 ? 22 : (int)n*6-1;
-    text(frame,label,284-RATE_SHIFT-rate_width,5,2,11,rate_width,0,top_ink);
-    /* The native pixel label for 次/分 from the approved preview. */
-    static const u32 unit[]={0x0d80020u,0x0d98032u,0x18cc7f6u,0x706c63eu,0x3fe6258u,0x1fc60c4u,
-                              0x19860e6u,0x18c31b6u,0x1ee333au,0x0e61a08u,0x0001800u};
-    for (unsigned y=0;y<N(unit);++y)
-        for (unsigned x=0;x<27;++x)
-            if (unit[y] & (1u<<x)) frame[(5+y)*WIDTH+287-RATE_SHIFT+x]=top_ink;
+    os_badge(frame);
+    unsigned caps=caps_status(now);
+    const char *caps_label=caps==2 ? "CAPS ON" : caps==1 ? "CAPS OFF" : "CAPS --";
+    rounded(frame,247,2,62,15,3,caps==2 ? mint : RGB(56,79,96));
+    text(frame,caps_label,278,5,1,9,52,1,caps==2 ? ink : top_ink);
 }
 
 static void rain(u16 *frame,u32 now,unsigned alpha,unsigned shelter)
@@ -1155,7 +1280,8 @@ static void paint(u32 now)
         int pose=shake?0:body_pose(now);
         unsigned ear=cat.ear && now-cat.ear_at<145u;
         int usable=!flight_update && !actor && !shake && paws_fit()&&!cat.wink&&!cat.blink;
-        quick=ui.input_dirty && same_scene && !pose && !ui.body_pose && ui.paw_cached && usable && cat.face==ui.last_face && ear==ui.last_ear &&
+        quick=ui.input_dirty && same_scene && !pose && !ui.body_pose &&
+              ui.paw_cached && usable && cat.face==ui.last_face && ear==ui.last_ear &&
               (ui.drawn_total==cat.total || lookup_key(cat.last)) &&
               (int)(now-ui.next_frame)<48;
         if (quick) copy_rect(frame+PAW_Y*WIDTH+PAW_X,frame+FRAME_PIXELS,PAW_W,PAW_H,1);
@@ -1187,7 +1313,7 @@ static void paint(u32 now)
         ui.clip_paw=0;
         if (!quick) {
             stats(frame,now);
-            status(frame,now);
+            if (!ui.bar_hidden) status(frame,now);
         }
     }
     ui.backdrop_stage=0;
@@ -1236,23 +1362,198 @@ int rainy_hook_start(void)
     return ((int(*)(void))0x0807a601u)();
 }
 
+static MENU_CODE unsigned clip_bar(u16 y,u16 height)
+{
+    if (!ui.bar_ready || ui.bar_hidden || ui.suspended || y>=STATUS_ROWS) return 0;
+    const unsigned overlap=STATUS_ROWS-y;
+    return overlap<height?overlap:height;
+}
+
+void rainy_hook_cached_draw(u16 x,u16 y,u16 width,u16 height,const u8 *pixels)
+{
+    const unsigned rows=clip_bar(y,height);
+    if (rows<height)
+        original_draw(x,(u16)(y+rows),width,(u16)(height-rows),pixels+2u*width*rows);
+}
+
+void rainy_hook_lvgl_draw(u16 x,u16 y,u16 width,u16 height,const u8 *pixels)
+{
+    const unsigned rows=clip_bar(y,height);
+    if (rows<height) {
+        ((void(*)(u16,u16,u16,u16,const u8*))0x0805d68bu)
+            (x,(u16)(y+rows),width,(u16)(height-rows),pixels+2u*width*rows);
+    } else {
+        /* A clipped LVGL flush still needs its completion callback. */
+        while (LCD_BUSY) {}
+        ((void(*)(void *))0x0802a85fu)(*(void **)0x20001c68u);
+    }
+}
+
+static MENU_CODE u32 status_key(u32 now)
+{
+    return ((unsigned)os_mode<<26)|(caps_status(now)<<24)|((unsigned)STOCK_GIF_SLOT<<20)|
+           ((unsigned)ui.mode<<16)|((unsigned)STOCK_TRANSITION<<12)|
+           ((unsigned)ui.known<<10)|((unsigned)ui.charge<<9)|((unsigned)ui.bar_hidden<<8)|ui.battery;
+}
+
+static MENU_CODE void bar_release(void)
+{
+    if (!ui.bar_buffer) return;
+    CAT_FILE_FREE(ui.bar_buffer);
+    ui.bar_buffer=0;
+}
+
+/* Native content omits the 20 covered rows. Render the status strip only
+ * when the status or slot changes, so GIF playback incurs no extra transfers. */
+static MENU_CODE unsigned bar_paint(u32 now)
+{
+    if (ui.bar_hidden || ui.suspended) {
+        bar_release();
+        ui.bar_ready=0;
+        return 0;
+    }
+    u32 key=status_key(now);
+    if (key!=ui.bar_status || (!ui.bar_ready && !ui.bar_buffer)) {
+        ui.bar_status=key;
+        ui.bar_y=0;
+    }
+    if (ui.bar_y>=STATUS_ROWS) {
+        bar_release();
+        return 0;
+    }
+    if (!ui.bar_buffer) {
+        ui.bar_buffer=CAT_FILE_ALLOC(2u*WIDTH*STATUS_BAND_ROWS);
+        if (!ui.bar_buffer) { ui.bar_ready=0; return 0; }
+    }
+    unsigned y=ui.bar_y;
+    ui.clip_paw=0;
+    ui.menu_clip=1;
+    ui.menu_y=(u8)y;
+    ui.menu_rows=STATUS_BAND_ROWS;
+    status(ui.bar_buffer,now);
+    ui.menu_clip=0;
+    original_draw(0,(u16)y,WIDTH,STATUS_BAND_ROWS,(const u8*)ui.bar_buffer);
+    ui.bar_y=(u8)(y+STATUS_BAND_ROWS);
+    if (ui.bar_y>=STATUS_ROWS) ui.bar_ready=1;
+    return 1;
+}
+
+/* The menu owns its LCD transfers and leaves the GIF decoder surface intact.
+ * Allocate a small band even while the native full-sized GIF is loaded. */
+static MENU_CODE void menu_service(u32 now)
+{
+    const u16 message=menu_message;
+    const u8 generation=(u8)(message>>8);
+    if (ui.suspended) {
+        ui.menu_seen=generation;
+        ui.menu_active=0;
+        ui.menu_value=0;
+    } else if (generation!=ui.menu_seen) {
+        ui.menu_seen=generation;
+        menu_update(message&255u,now);
+    } else if (ui.menu_active && now-ui.menu_started>=MENU_IDLE_MS) {
+        menu_update(0,now);
+    }
+}
+
+static MENU_CODE void menu_paint(u32 now)
+{
+    const u32 current=status_key(now);
+    if (ui.menu_status!=current) {
+        ui.menu_status=current;
+        ui.menu_y=0;
+    }
+    if (ui.menu_y>=HEIGHT) return;
+    if (!ui.menu_buffer) {
+        ui.menu_rows=MENU_BAND_ROWS;
+        ui.menu_buffer=CAT_FILE_ALLOC(2u*WIDTH*ui.menu_rows);
+        if (!ui.menu_buffer) {
+            ui.menu_rows=4;
+            ui.menu_buffer=CAT_FILE_ALLOC(2u*WIDTH*ui.menu_rows);
+            if (!ui.menu_buffer) { menu_update(0,now); return; }
+        }
+    }
+    const unsigned y=ui.menu_y;
+    const unsigned rows=HEIGHT-y<ui.menu_rows?HEIGHT-y:ui.menu_rows;
+    ui.clip_paw=0;
+    ui.menu_clip=1;
+    color_span(ui.menu_buffer,WIDTH*rows,RGB(17,31,43),16);
+    if (y<STATUS_ROWS && !ui.bar_hidden) status(ui.menu_buffer,now);
+    draw_menu(ui.menu_buffer,ui.menu_value);
+    ui.menu_clip=0;
+    original_draw(0,(u16)y,WIDTH,(u16)rows,(const u8*)ui.menu_buffer);
+    ui.menu_y=(u8)(y+rows);
+}
+
+/* Restore the current native frame even when a one-frame GIF or image has
+ * stopped scheduling redraws. With a pending slot change the native worker
+ * supplies the replacement frame. */
+static MENU_CODE unsigned restore_content(u32 cat_object)
+{
+    ui.card_pending=ui.band_y=ui.backdrop_stage=0;
+    ui.paw_cached=0;
+    ui.input_dirty=1;
+    if (cat_object || ui.suspended || STOCK_TRANSITION==1u) return 0;
+    const u32 obj=STOCK_GIF_OBJECT;
+    if (!obj) {
+        /* Native clock and other UI slots are LVGL screens. Request a
+         * redraw of the active screen after uncovering it. */
+        void *display=((void *(*)(void))0x0802a7f1u)();
+        void *screen=display?*(void **)((u8*)display+0x10u):0;
+        if (screen) ((void(*)(void *))0x080305c3u)(screen);
+        return 0;
+    }
+    const u32 pixels=R32(obj+0x658u);
+    const u16 width=R16(0x2003edbau),height=R16(0x2003edbcu);
+    const u16 x=R16(0x2003edbeu),y=R16(0x2003edc0u);
+    if (!pixels || !width || !height || (unsigned)x+width>WIDTH || (unsigned)y+height>HEIGHT)
+        return 0;
+    rainy_hook_cached_draw(x,y,width,height,(const u8*)pixels);
+    return 1;
+}
+
 void rainy_hook_gui(void)
 {
-    if (!surface_matches()) ((void(*)(void))0x0802dca9u)();
+    if (!ui.menu_active && !ui.menu_buffer && !surface_matches())
+        ((void(*)(void))0x0802dca9u)();
 }
 
 void rainy_hook_image(void)
 {
     receive_reports();
     if (LCD_BUSY) return;
+    const u32 now=clock_ms();
+    menu_service(now);
+    const u32 obj=ui.suspended ? 0 : current_cat_object();
+    /* Give the native transition worker the cache before it opens a slot. */
+    const int leaving=obj && STOCK_TRANSITION==1u && STOCK_PENDING_SLOT!=STOCK_S1_SLOT;
+    const unsigned changed=ui.bar_hidden!=bar_request;
+    ui.bar_hidden=bar_request;
+    if (changed) {
+        ui.bar_ready=0;
+        ui.bar_y=0;
+        bar_release();
+    }
+    if (ui.menu_active) {
+        bar_release();
+        if ((!obj || leaving) && ui.file) unload_assets();
+        menu_paint(now);
+        return;
+    }
+    if (ui.menu_buffer || changed) {
+        if (ui.menu_buffer) {
+            CAT_FILE_FREE(ui.menu_buffer);
+            ui.menu_buffer=0;
+        }
+        ui.menu_status=0;
+        ui.bar_ready=0;
+        ui.bar_y=0;
+        if (restore_content(obj)) return;
+    }
     if (ui.press_transfer_pending) {
         ui.press_transfer_ms=(u16)LCD_TRANSFER_MS;
         ui.press_transfer_pending=0;
     }
-    u32 obj=ui.suspended ? 0 : current_cat_object();
-    /* The unpatched native transition worker opens the pending slot after
-     * fading out. Give its GIF decoder the cache memory before it opens. */
-    int leaving=obj && STOCK_TRANSITION==1u && STOCK_PENDING_SLOT!=STOCK_S1_SLOT;
     if (!obj || leaving) {
         ui.active=0;
         ui.card_pending=0;
@@ -1261,10 +1562,12 @@ void rainy_hook_image(void)
         ui.object=0;
         ui.surface=0;
         unload_assets();
+        if (bar_paint(now)) return;
         if (!ui.suspended && !leaving) ((void(*)(void))0x0805b245u)();
         return;
     }
-    u32 now=clock_ms();
+    bar_release();
+    ui.bar_ready=0;
     if (!ui.active || ui.object!=obj) {
         ui.active=1;
         ui.object=obj;
@@ -1276,8 +1579,6 @@ void rainy_hook_image(void)
         ui.backdrop_stage=0;
         ui.band_y=0;
         ui.drawn_total=cat.total;
-        ui.counter_total=cat.total;
-        ui.counter_pose=(u8)coin_pose(now);
         ui.press_ms=65535u;
         if (!ui.clock_started) {
             ui.clock_started=1;
@@ -1302,18 +1603,14 @@ void rainy_hook_image(void)
         } else {
             paint(now);
         }
-    } else if (ui.asset_ready) {
-        unsigned pose=coin_pose(now);
-        if (ui.counter_total!=cat.total || ui.counter_pose!=pose) {
-            u16 *tile=card_transfer()+CARD_PIXELS;
-            typing_counter(tile,COUNTER_W,pose);
-            original_draw(COUNTER_X,0,COUNTER_W,COUNTER_H,(const u8*)tile);
-        }
     }
 }
 
 void rainy_hook_native_key(int key,unsigned raw5,unsigned raw6)
 {
+    /* Stock controller 0.71, BE 15. The controller extracts HID LED bit 1
+     * before XORing it with Shift. Byte 6 carries that Shift boolean. */
+    ui.native_caps=(u8)(1u+((raw5^raw6)&1u));
     if (ui.active && (u16)key && !cat.bridge && report_in==report_out) {
         cat_preview_tap((u16)key,raw6&1u,clock_ms());
         ui.input_dirty=1;
@@ -1323,6 +1620,8 @@ void rainy_hook_native_key(int key,unsigned raw5,unsigned raw6)
 
 void rainy_hook_native_status(unsigned battery,unsigned charge,unsigned mode)
 {
+    if (ui.known && ui.mode!=(u8)mode) ui.native_caps=0;
+    if (mode!=1) ui.caps_synced=0;
     ui.battery=battery>100?100:(u8)battery;
     ui.charge=(u8)charge;
     ui.mode=(u8)mode;
@@ -1344,6 +1643,24 @@ static unsigned valid(const u8 *p,u16 n)
  * an earlier press before the main loop reads it. */
 void rainy_hook_receive(u8 *destination,const u8 *packet,unsigned n)
 {
+    /* 0.71 controller's screen-only frame. Keep it out of the stock
+     * command mailbox and the typing stream. */
+    if (n==8u && packet[0]==0xbe && packet[1]==0x1c && packet[2]==8 &&
+        packet[3]==0x52 && packet[4]==0x37 && packet[7]==0xed) {
+        if (packet[5]==1 && packet[6]<=1) controller_caps=(u8)(1u+packet[6]);
+        if (packet[5]==4 && packet[6]<=1) bar_request=packet[6];
+        if (packet[5]==5 && packet[6]<=1) os_mode=(u8)(1u+packet[6]);
+        if (packet[5]==2 && packet[6]==1)
+            menu_message=(u16)(((menu_message+0x100u)&0xff00u)|(MENU_SCREEN<<4));
+        if (packet[5]==3 && (packet[6]>>4)<=MENU_CONNECTION_EDIT) {
+            const unsigned page=packet[6]>>4;
+            const unsigned max_detail=page==MENU_LIGHT_EDIT?5u:page==MENU_CONNECTION_EDIT?4u:
+                                      page>=MENU_LAYOUT?1u:3u;
+            if ((packet[6]&15u)<=max_detail)
+                menu_message=(u16)(((menu_message+0x100u)&0xff00u)|packet[6]);
+        }
+        return;
+    }
     if (n==35u && packet[0]==0xbe && packet[1]==0x1a && packet[3]==13 && packet[4]==31 &&
         packet[5]==0x43 && packet[6]==0x4b) {
         if (packet[28]>1 || packet[29]>1 || packet[30]!=1 || packet[31] || !valid(packet,35))
@@ -1378,6 +1695,19 @@ static void ack(unsigned status,u16 value)
     }
 }
 
+/* Stock FatFs f_getfree. Its data sectors are 4096 bytes; use sectors
+ * on the wire and distinguish an unreadable volume from a full one. */
+static MENU_CODE u16 free_sectors(void)
+{
+    u32 clusters=0;
+    const u8 *fs=0;
+    unsigned result=((unsigned(*)(const char *,u32 *,const u8 **))0x0803d95bu)("0:",&clusters,&fs);
+    if (result || !fs) return 0xffffu;
+    unsigned size=*(const u16 *)(fs+0xau);
+    if (!size || clusters>0xfffeu/size) return 0xffffu;
+    return (u16)(clusters*size);
+}
+
 void rainy_hook_ips(const u8 *p,u16 n)
 {
     if(!p || n<4) return;
@@ -1394,6 +1724,12 @@ void rainy_hook_ips(const u8 *p,u16 n)
             cat_apply_report(p+8,p[28],p[29],clock_ms());
             ui.input_dirty=1;
         }
+        return;
+    }
+    if (op==32 && n==11 && seq<=1) {
+        ui.caps_synced=ui.known && ui.mode==1 ? (u8)(1u+seq) : 0;
+        ui.caps_sync_at=clock_ms();
+        ack(DONE,seq);
         return;
     }
     if (op==0&&n==11) {ack(0xa5,0x364c);return;}
@@ -1439,6 +1775,13 @@ void rainy_hook_ips(const u8 *p,u16 n)
             case 22:value=ui.press_transfer_ms;break;
             case 23:value=received_reports;break;
             case 24:value=replaced_reports;break;
+            case 27:value=(u16)caps_status(clock_ms());break;
+            case 28:value=menu_message>>8;break;
+            case 29:value=ui.menu_active;break;
+            case 30:value=ui.menu_value;break;
+            case 31:value=free_sectors();break;
+            case 32:value=!ui.bar_hidden;break;
+            case 33:value=os_mode;break;
             default:ack(RANGE,seq);return;
         }
         ack(0xb0u+seq,value);

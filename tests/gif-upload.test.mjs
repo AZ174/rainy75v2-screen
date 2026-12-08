@@ -4,10 +4,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {crc16} from '../web/protocol.mjs';
+import {AppClient} from '../web/hid.mjs';
 import {
   assetName,
   slotFileName,
+  encodeScreenImage,
   uploadScreenFile,
+  readScreenFreeBytes,
+  screenGifBudget,
+  MAX_SCREEN_FILE,
   summarizeFiles,
   statusText,
   formatBytes,
@@ -36,6 +41,23 @@ test('8.3 asset names match the stock protocol', () => {
   assert.equal(assetName('S1.GIF').length, 11);
   assert.equal(slotFileName('S3'), 'S3.GIF');
   assert.throws(() => slotFileName('S9'), /未知槽位/);
+});
+
+test('static PNG or JPEG pixels go to a native little-endian RGB565 slot', async () => {
+  const rgba = new Uint8Array(320 * 172 * 4);
+  rgba.set([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+  const bytes = encodeScreenImage(rgba);
+  assert.equal(bytes.length, 110080);
+  assert.deepEqual([...bytes.subarray(0, 6)], [0, 248, 224, 7, 31, 0]);
+  assert.deepEqual([...bytes.subarray(-2)], [0, 0]);
+  assert.throws(() => encodeScreenImage(new Uint8Array(3)), /320×172/);
+  const name = slotFileName('S2', 'image');
+  assert.equal(name, 'S2.BIN');
+  const app = new FakeApp();
+  await uploadScreenFile(app, {name, bytes});
+  const begin = app.calls.find(call => call.sub===1);
+  assert.equal(new TextDecoder().decode(begin.payload.subarray(0,11)), 'S2      BIN');
+  assert.equal(new DataView(begin.payload.buffer).getUint32(11,true), 110080);
 });
 
 test('uploadScreenFile writes begin, 232-byte data chunks, finish and resume', async () => {
@@ -93,7 +115,7 @@ test('uploadScreenFile aborts and resumes when the data phase fails', async () =
 test('summarizeFiles finds slots and CAT.BIN', () => {
   const summary = summarizeFiles([
     {name: 'S1.GIF', bytes: 12164},
-    {name: 'S3.GIF', bytes: 5000},
+    {name: 'S3.BIN', bytes: 5000},
     {name: 'CAT.BIN', bytes: 611200},
   ]);
   assert.equal(summary.total, 628364);
@@ -104,6 +126,30 @@ test('summarizeFiles finds slots and CAT.BIN', () => {
   assert.equal(formatBytes(611200), '596.9 KiB');
   assert.match(statusText(4), /空间不足/);
   assert.match(statusText(99), /99/);
+});
+
+test('stock upload rejection exposes the firmware space reading for legacy screens', async () => {
+  const app = new AppClient({});
+  app.sendAwait = async (_, accept) => accept({sub: 1, status: 4, value: 2600});
+  await assert.rejects(app.stock(1), error =>
+    error.status === 4 && error.freeBytes === 2600 * 1024);
+});
+
+test('automatic GIF budget uses reported FAT space and distinguishes a full volume', async () => {
+  const calls = [];
+  const app = {queryIps: async id => { calls.push(id); return 2870; }};
+  assert.equal(await readScreenFreeBytes(app, 0x4361), null);
+  assert.deepEqual(calls, []);
+  const available = await readScreenFreeBytes(app, 0x4362);
+  assert.deepEqual(calls, [31]);
+  assert.equal(available, 2870 * 4096);
+  assert.equal(screenGifBudget(available, 0), available);
+  assert.equal(screenGifBudget(available, 2048), 2 * 1024 * 1024);
+  assert.equal(screenGifBudget(0, 2048), 0);
+  assert.equal(screenGifBudget(null, 0), MAX_SCREEN_FILE);
+  assert.equal(screenGifBudget(0xfffe * 4096, 0), MAX_SCREEN_FILE);
+  assert.equal(await readScreenFreeBytes({queryIps: async () => 0}, 0x4362), 0);
+  assert.equal(await readScreenFreeBytes({queryIps: async () => 0xffff}, 0x4362), null);
 });
 
 test('gif.html contains every element used by gif-app.mjs', async () => {

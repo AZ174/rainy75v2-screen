@@ -7,38 +7,14 @@ import shutil
 import subprocess
 import uuid
 from pathlib import Path
-from threading import Timer
 from types import SimpleNamespace
 
-from serve import Handler, ThreadingHTTPServer
+from serve import launch
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / 'artwork' / 'original'
 DRAFT = ROOT / 'artwork' / 'edit'
 IMAGES = ROOT / 'images'
-
-
-def browser():
-    for var in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'):
-        base = os.environ.get(var)
-        if base:
-            for app in ('Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'):
-                candidate = Path(base) / app
-                if candidate.is_file():
-                    return candidate
-
-
-def launch():
-    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-        url = f'http://127.0.0.1:{server.server_port}/web/cat.html'
-        print(f'请用 Edge 或 Chrome 打开 {url}\n使用期间请保持本窗口打开。', flush=True)
-        executable = browser()
-        if executable:
-            Timer(.15, subprocess.Popen, args=([str(executable), url],)).start()
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
 
 
 def edit():
@@ -117,13 +93,17 @@ def preview(layers, keys, out):
     overlay.resize((960,516),Image.Resampling.NEAREST).save(out/'key-centers.png')
 
 
-def build(show_preview=True):
+def build(show_preview=True, clang=None):
     from build import checked, IPS_SHA
     from cat_assets import NATIVE_LAYOUT_LAYERS
     from build_cat import screen
 
     if not DRAFT.is_dir():
         raise ValueError('请先双击 02-Edit-Artwork.cmd 创建素材工作稿。')
+    bundled=ROOT/'runtime/llvm/bin/clang.exe'
+    clang=clang or (bundled if bundled.is_file() else shutil.which('clang'))
+    if not clang:
+        raise ValueError('找不到 Clang。请使用便携包，或安装同目录带有 ld.lld 的 LLVM 后用 --clang 指定路径。')
     baseline = sorted(ORIGINAL.glob('*.png'))
     layers, changed = check_layers(baseline)
     if not changed:
@@ -148,14 +128,13 @@ def build(show_preview=True):
             image.save(snapshot/f'{name}.png')
         shutil.copyfile(key_file,snapshot/'keys.json')
         native_layout = NATIVE_LAYOUT_LAYERS - {Path(name).stem for name in changed}
-        args=SimpleNamespace(art=snapshot,out=out,clang=ROOT/'runtime/llvm/bin/clang.exe',
-                             glyph_folder=ROOT/'artwork/glyphs',font=None,theme_id=theme_id,
+        args=SimpleNamespace(art=snapshot,out=out,clang=clang,theme_id=theme_id,
                              native_layout=native_layout)
         screen(args, checked(ROOT/'factory/ips-0.02.bin',IPS_SHA))
-        built=out/'screen'
+        built=out/'link-screen'
         preview(layers,keys,built)
         dest=IMAGES/'custom'
-        dest.mkdir(exist_ok=True)
+        dest.mkdir(parents=True,exist_ok=True)
         for name in ('rainy75v2-ips-cat.bin','CAT.BIN','S1.GIF','preview.png','key-centers.png','manifest.json'):
             (built/name).replace(dest/name)
     finally:
@@ -170,11 +149,13 @@ def build(show_preview=True):
 
 def main():
     args=argparse.ArgumentParser()
-    args.add_argument('action',choices=('open','edit','build'))
+    args.add_argument('action',choices=('open','edit','build','media'))
     args.add_argument('--no-preview',action='store_true')
+    args.add_argument('--clang',type=Path)
     options=args.parse_args()
     try:
-        {'open':launch,'edit':edit,'build':lambda: build(not options.no_preview)}[options.action]()
+        {'open':lambda: launch('cat.html'),'media':lambda: launch('gif.html'),
+         'edit':edit,'build':lambda: build(not options.no_preview, options.clang)}[options.action]()
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'操作未完成。{error}', flush=True)
         if isinstance(error,subprocess.CalledProcessError):

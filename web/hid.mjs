@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {VID,APP_PID,MAIN_CAP,IPS_CAP,ACK_READ,parseAck,command,frame,crc16,localSeconds,timeDifference,decodeTime,validateGif,TARGETS} from './protocol.mjs';
-import {validateFont} from './font.mjs';
+import {VID,APP_PID,ACK_READ,parseAck,command,frame,TARGETS} from './protocol.mjs';
 export const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function abortIfRequested(signal){if(signal?.aborted){const error=new Error('显示传输已取消');error.name='AbortError';throw error;}}
 export function reportLength(reports,length){return reports?.some(r=>r.reportId===0&&r.items.reduce((n,i)=>n+i.reportSize*i.reportCount,0)/8===length);}
@@ -47,20 +46,7 @@ export class AppClient{
    if(a.value===id&&a.status>=2&&a.status<=7)throw Object.assign(Error('设备拒绝指令，状态 '+a.status),{status:a.status});return false;
   },8000,pollMs,{signal,retryMs}).catch(e=>{outcome=e.name==='AbortError'?'cancelled':'error';if(e.name==='AbortError')throw e;throw Object.assign(new Error('OP'+op+' / ID'+id+'：'+e.message),{status:e.status,cause:e});}).finally(()=>{const elapsedMs=Date.now()-pending.startedAt;if(elapsedMs>=200)this.lastSlowRequest={...pending,elapsedMs,outcome};if(this.currentRequest===pending)this.currentRequest=null;});
  }
- async queryMain(f){return (await this.request(15,f,[],a=>a.status===0xd0+f)).value;}
  async queryIps(f){return (await this.request(11,f,[],a=>a.status===0xb0+f)).value;}
- async inspectFont({attempts=40}={}){
-  await this.request(24,1,[],a=>a.status===0xa6&&a.value===0x4c59);
-  const q=async f=>(await this.request(22,f,[],a=>a.status===0xc0+(f&15))).value;
-  const low=await q(5),high=await q(6),expectedBodyCrc=(high*65536+low)>>>0;
-  let readyState=0,error=0;
-  for(let i=0;i<attempts;i++){
-   readyState=await q(0);error=await q(2);
-   if(readyState===1||readyState===0&&error!==0)return{ready:readyState===1,settled:true,readyState,error,expectedBodyCrc};
-   await this.pause(75);
-  }
-  return{ready:false,settled:false,readyState,error,expectedBodyCrc};
- }
  async listFiles(){
   const word=async(sub,offset=0)=>{
    await this.io.send(frame(sub,offset));await this.pause(40);
@@ -75,84 +61,51 @@ export class AppClient{
   if(rows.length!==count||new Set(rows.map(row=>row.name.toUpperCase())).size!==count)throw Error('素材列表不完整，未写入文件');
   return rows;
  }
- async probeLyricsTarget(){
-  if(await this.queryMain(9)!==MAIN_CAP||await this.queryIps(0)!==IPS_CAP)throw Error('请先安装匹配的主控 V7.1 与本版普通 IPS');
-  const flashKiB=await this.queryIps(14),series=await this.queryIps(15);
-  if(flashKiB!==1024||series!==13)throw Error('歌词版只支持已读取确认的 1024KiB AT32F435');return{flashKiB,series};
- }
- async status(){
-  const mainCap=await this.queryMain(9);if(mainCap!==MAIN_CAP)throw Error('主控不是支持的 V7.1，未进行写入');
-  const ipsCap=await this.queryIps(0);if(ipsCap!==IPS_CAP)throw Error('屏幕不是支持的 L6，未进行写入');
-  const valid=await this.queryMain(8),hi=await this.queryMain(7),lo=await this.queryMain(6),state=await this.queryIps(4),a=await this.queryIps(5),b=await this.queryIps(6),battery=await this.queryIps(2),mode=await this.queryIps(3),key=await this.queryIps(1);
-  return {mainCap,ipsCap,valid:Boolean(valid),mainSeconds:(hi*65536+lo)>>>0,screenState:state,screenTime:decodeTime((b*65536+a)>>>0),battery:battery===65535?null:battery&255,mode,key};
- }
- async calibrate({timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone,rate=32000}={}){
-  if(!Number.isInteger(rate)||rate<30000||rate>40000)throw Error('无效的计时频率');
-  await this.status();await this.pause(1005-this.now()%1000);const seconds=localSeconds(this.now(),timeZone),id=++this.seq&65535,p=new Uint8Array(8),v=new DataView(p.buffer);v.setUint32(0,seconds,true);v.setUint32(4,rate,true);
-  try{await this.request(18,id,p);}catch(e){if(e.status===7)throw Error('主控校时写入校验未通过，请保留 USB 连接');throw e;}
-  for(let i=0;i<35;i++){
-   const s=await this.status(),now=localSeconds(this.now(),timeZone);
-   if(s.valid&&s.screenState===0x402&&s.screenTime&&Math.abs(timeDifference(s.mainSeconds,now))<=2&&Math.abs(timeDifference(s.screenTime.seconds,now))<=2)return s;
-   await this.pause(1000);
-  }
-  throw Error('校时指令已应答，但主控与屏幕读回未通过核对');
- }
  async control(op){const id=++this.seq&65535;for(let i=0;;i++)try{return await this.request(op,id);}catch(e){if(e.status!==2||i>=30)throw e;await this.pause(50);}}
  async stock(sub,a=0,b=0,c=0,payload=[],{pollMs=15}={}){
   return this.sendAwait(frame(sub,a,b,c,payload),ack=>{
    if(ack.sub!==sub||ack.status===255)return false;if(sub===2&&ack.value!==(a|b<<8))return false;
-   if(ack.status!==0&&!(sub===1&&ack.status===6))throw Object.assign(Error(ack.status===4?'素材存储空间不足（状态 4）':'素材指令返回状态 '+ack.status),{status:ack.status,assetCommand:sub});return true;
+   if(ack.status!==0&&!(sub===1&&ack.status===6)){
+    const error=Object.assign(Error(ack.status===4?'素材存储空间不足（状态 4）':'素材指令返回状态 '+ack.status),{status:ack.status,assetCommand:sub});
+    // The native begin-upload space error includes available KiB.
+    if(sub===1&&ack.status===4)error.freeBytes=ack.value*1024;
+    throw error;
+   }
+   return true;
   },8000,pollMs);
- }
- async upload(bytes,{replaceConfirmed=false,progress=()=>{}}={}){
-  if(!replaceConfirmed)throw Error('请先确认覆盖素材槽位 S1');validateGif(bytes);if(await this.queryIps(0)!==IPS_CAP)throw Error('屏幕协议不匹配');
-  const crc=crc16(bytes),begin=new Uint8Array(17);begin.set(new TextEncoder().encode('S1      GIF'));new DataView(begin.buffer).setUint32(11,bytes.length,true);new DataView(begin.buffer).setUint16(15,crc,true);
-  let ok=false,started=false,failure;
-  try{
-   await this.control(2);started=true;
-   await this.stock(1,0,0,0,begin);
-   for(let offset=0,seq=0;offset<bytes.length;offset+=232,seq++){await this.stock(2,seq&255,seq>>>8,0,bytes.subarray(offset,offset+232));progress(Math.min(1,(offset+232)/bytes.length));}
-   await this.stock(3,0,0,0,[crc&255,crc>>>8]);ok=true;
-  }catch(e){failure=e;throw e;}finally{if(started&&!ok)try{await this.stock(4);}catch{}try{await this.control(5);}catch(e){if(!failure)throw e;failure.cleanupError=e.message;}}
- }
- async _removeFont(previous){
-  const query=async field=>(await this.request(22,field,[],a=>a.status===0xc0+field)).value;
-  const p=new Uint8Array(12),v=new DataView(p.buffer);p.set(new TextEncoder().encode('FNT!'));v.setUint32(4,previous.bodyCrc,true);v.setUint32(8,previous.bytes,true);const id=++this.seq&65535;
-  await this.request(27,id,p,a=>a.status===0&&a.value===id);
-  const start=this.now();let state;while((state=await query(9))===2){if(this.now()-start>8000)throw Error('字库移除工作线程超时');await this.pause(25);}
-  if(state!==1){const result=await query(10);throw Error(result===254?'旧字库不匹配，未移除':'字库移除失败，状态 '+result);}
- }
- async deleteFont(bytes,{deleteConfirmed=false}={}){
-  if(deleteConfirmed!==true)throw Error('请先确认仅删除屏内 FONT.BIN');const previous=validateFont(bytes);
-  await this.request(24,1,[],a=>a.status===0xa6&&a.value===0x4c59);
-  try{await this.request(22,9,[],a=>a.status===0xc9);}catch{throw Error('无法确认字库删除接口，请检查连接和歌词固件版本');}
-  let suspended=false;
-  try{await this.control(2);suspended=true;await this._removeFont(previous);return{deleted:true};}
-  finally{if(suspended)await this.control(5);}
- }
- async uploadFont(bytes,{replaceConfirmed=false,replaceExisting=false,previousFont,progress=()=>{}}={}){
-  if(!replaceConfirmed)throw Error('请先确认写入或替换 FONT.BIN');const font=validateFont(bytes);
-  if(replaceExisting&&!previousFont)throw Error('替换需要当前屏内版本的旧 FONT.BIN');
-  if(!replaceExisting&&previousFont)throw Error('请明确选择替换已有字库');
-  const previous=replaceExisting?validateFont(previousFont):null;
-  await this.request(24,1,[],a=>a.status===0xa6&&a.value===0x4c59);
-  const low=(await this.request(22,5,[],a=>a.status===0xc5)).value,high=(await this.request(22,6,[],a=>a.status===0xc6)).value;
-  if(high*65536+low!==font.bodyCrc)throw Error('字库与屏幕固件不匹配，未写入');
-  const query=async field=>(await this.request(22,field,[],a=>a.status===0xc0+field)).value;
-  if(previous)try{await query(9);}catch{throw Error('当前歌词固件缺少字库替换接口，请先更新固件');}
-  const crc=crc16(bytes),begin=new Uint8Array(17);begin.set(new TextEncoder().encode('FONT    BIN'));new DataView(begin.buffer).setUint32(11,bytes.length,true);new DataView(begin.buffer).setUint16(15,crc,true);
-  let ok=false,started=false,failure;
-  try{
-   await this.control(2);
-   if(previous)await this._removeFont(previous);
-   started=true;
-   await this.stock(1,0,0,0,begin);
-   for(let offset=0,seq=0;offset<bytes.length;offset+=232,seq++){await this.stock(2,seq&255,seq>>>8,0,bytes.subarray(offset,offset+232));progress(Math.min(1,(offset+232)/bytes.length));}
-   await this.stock(3,0,0,0,[crc&255,crc>>>8]);ok=true;
-  }catch(e){failure=e;throw e;}finally{if(started&&!ok)try{await this.stock(4);}catch{}try{await this.control(5);}catch(e){if(!failure)throw e;failure.cleanupError=e.message;}}
  }
  async enterIap(target){const t=TARGETS[target];if(!t)throw Error('Unknown target');await this.io.send(new Uint8Array(t.boot));await this.close().catch(()=>{});}
 }
+// WCH IAP transaction protocol shared by the supplied flasher and both workbenches.
+// Each caller validates its own firmware target and bootloader before invoking it.
+export async function flashWch(io,{bytes,base},{pause=wait,progress=()=>{}}={}){
+  const ok=async(p,timeout=5000)=>{
+    const reply=await io.exchange(p,()=>true,timeout,2);
+    if(reply.length<2||reply[0]||reply[1])throw Error('烧录应答失败：'+reply[0]+','+reply[1]);
+  };
+  const erase=new Uint8Array(6);erase[0]=0x81;new DataView(erase.buffer).setUint32(2,base,true);
+  progress('擦除',0);
+  try{await ok(erase,20000);}catch(e){throw Error('擦除阶段：'+e.message+'；设备可能仍在升级模式，未确认擦除结果。');}
+  await pause(1200);
+  for(let off=0;off<bytes.length;off+=62){
+    const n=Math.min(62,bytes.length-off),p=new Uint8Array(n+2);
+    p.set([0x80,n]);p.set(bytes.subarray(off,off+n),2);
+    await ok(p);progress('写入',(off+n)/bytes.length);
+  }
+  await ok(new Uint8Array([0x80,0]));
+  const verify=async off=>{
+    const p=new Uint8Array(62);p.set([0x82,56]);
+    new DataView(p.buffer).setUint32(2,base+off,true);
+    p.set(bytes.subarray(off,off+56),6);
+    await ok(p);
+  };
+  let off=0;
+  for(;off+56<=bytes.length;off+=56){await verify(off);progress('校验',(off+56)/bytes.length);}
+  if(off<bytes.length)await verify(bytes.length-56);
+  await io.send(new Uint8Array([0x83,0]));
+  await io.close().catch(()=>{});progress('完成',1);
+}
+
 export class FlashClient{
  constructor(io,plan,{pause=wait}={}){this.io=io;this.plan=plan;this.pause=pause;}
  static async connect(plan){
@@ -163,18 +116,10 @@ export class FlashClient{
   if(!validDevice(this.io.device,TARGETS.ips.pid,64))throw Error('屏幕升级设备不匹配');
   await this.io.send(new Uint8Array([0x83,0]));
  }
- async ok(p,timeout=5000){const r=await this.io.exchange(p,()=>true,timeout,2);if(r.length<2||r[0]||r[1])throw Error('烧录应答失败：'+r[0]+','+r[1]);}
  async flash(progress=()=>{}){
-  const {bytes,base,pid}=this.plan;if(!validDevice(this.io.device,pid,64))throw Error('目标错误，未擦除');
+  const {base,pid}=this.plan;if(!validDevice(this.io.device,pid,64))throw Error('目标错误，未擦除');
   if(this.plan.target!=='ips'||pid!==TARGETS.ips.pid||base!==TARGETS.ips.base)throw Error('仅刷屏幕版目标错误，未擦除');
   if(this.plan.variant&&!this.plan.hardwareChecked)throw Error('请先读取并核对屏幕芯片信息，未擦除');
-  const erase=new Uint8Array(6);erase[0]=0x81;new DataView(erase.buffer).setUint32(2,base,true);
-  progress('擦除',0);
-  try{await this.ok(erase,20000);}catch(e){throw Error('擦除阶段：'+e.message+'；设备可能仍在升级模式，未确认擦除结果。');}await this.pause(1200);
-  for(let off=0;off<bytes.length;off+=62){const n=Math.min(62,bytes.length-off),p=new Uint8Array(n+2);p.set([0x80,n]);p.set(bytes.subarray(off,off+n),2);await this.ok(p);progress('写入',(off+n)/bytes.length);}
-  await this.ok(new Uint8Array([0x80,0]));
-  const verify=async off=>{const p=new Uint8Array(62);p.set([0x82,56]);new DataView(p.buffer).setUint32(2,base+off,true);p.set(bytes.subarray(off,off+56),6);await this.ok(p);};
-  let off=0;for(;off+56<=bytes.length;off+=56){await verify(off);progress('校验',(off+56)/bytes.length);}if(off<bytes.length)await verify(bytes.length-56);
-  await this.io.send(new Uint8Array([0x83,0]));await this.io.close().catch(()=>{});progress('完成',1);
+  await flashWch(this.io,this.plan,{pause:this.pause,progress});
  }
 }

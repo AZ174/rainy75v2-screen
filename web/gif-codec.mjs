@@ -21,8 +21,9 @@ export const MAX_SOURCE_PIXELS = 4096 * 4096;
 export const MAX_SOURCE_FRAMES = 600;
 export const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 export const MAX_COLORS = 256;
-export const DEFAULT_FPS = 15;
+export const DEFAULT_FPS = 20;
 export const MIN_FRAME_DELAY_MS = 20;
+const MAX_GIF_DELAY_MS = 655350;
 
 const CAT_MARKERS = [255, 0, 255, 0, 255, 0, 255, 255, 0, 0, 0, 255];
 
@@ -822,8 +823,9 @@ export function encodeGif(indicesFrames, palette, delaysMs, options = {}) {
   push(0x21, 0xff, 0x0b);
   push(...new TextEncoder().encode('NETSCAPE2.0'));
   push(0x03, 0x01, loop & 255, (loop >>> 8) & 255, 0);
+  const delays = gifDelays(indicesFrames, delaysMs);
   for (let frame = 0; frame < indicesFrames.length; frame++) {
-    const delay = Math.max(2, Math.min(65535, Math.round((delaysMs[frame] ?? 100) / 10)));
+    const delay = delays[frame] / 10;
     push(0x21, 0xf9, 0x04, 0x04, delay & 255, (delay >>> 8) & 255, 0, 0);
     push(0x2c, 0, 0, 0, 0, SCREEN_WIDTH & 255, SCREEN_WIDTH >>> 8, SCREEN_HEIGHT & 255, SCREEN_HEIGHT >>> 8, 0x40);
     push(0x08);
@@ -836,49 +838,119 @@ export function encodeGif(indicesFrames, palette, delaysMs, options = {}) {
 // ---------------------------------------------------------------------------
 // Whole pipeline
 
+function gifDelays(frames, delaysMs) {
+  let requested = 0;
+  let written = 0;
+  return frames.map((_, index) => {
+    requested += delaysMs[index] ?? 100;
+    const delay = Math.max(MIN_FRAME_DELAY_MS,
+      Math.min(MAX_GIF_DELAY_MS, Math.round(requested / 10) * 10 - written));
+    written += delay;
+    return delay;
+  });
+}
+
+function samePixels(first, second) {
+  if (!first) return false;
+  for (let at = 0; at < second.length; at++) {
+    if (first[at] !== second[at]) return false;
+  }
+  return true;
+}
+
+function mergeIdenticalFrames(indices, frames) {
+  const images = [];
+  const holds = [];
+  for (let index = 0; index < indices.length; index++) {
+    const pixels = indices[index];
+    let remaining = frames[index].delayMs;
+    if (samePixels(images.at(-1), pixels)) {
+      const last = holds.at(-1);
+      const extra = Math.min(remaining, MAX_GIF_DELAY_MS - last.delayMs);
+      last.delayMs += extra;
+      remaining -= extra;
+    }
+    while (remaining > 0) {
+      const delayMs = Math.min(MAX_GIF_DELAY_MS, remaining);
+      images.push(pixels);
+      holds.push({ ...frames[index], delayMs });
+      remaining -= delayMs;
+    }
+  }
+  return { images, holds };
+}
+
+function encodeAnimation(frames, quantized) {
+  const merged = mergeIdenticalFrames(quantized.frames, frames);
+  const delays = gifDelays(merged.images, merged.holds.map(frame => frame.delayMs));
+  return {
+    gif: encodeGif(merged.images, quantized.palette, delays),
+    indices: merged.images,
+    frames: merged.holds.map((frame, index) => ({...frame, delayMs: delays[index]})),
+    durationMs: delays.reduce((sum, delay) => sum + delay, 0),
+  };
+}
+
 export function buildAnimation(sourceFrames, options = {}) {
   const fps = options.fps ?? DEFAULT_FPS;
   const colors = options.colors ?? MAX_COLORS;
   const dither = options.dither ?? false;
   const budgetBytes = options.budgetBytes ?? Infinity;
+  if (!sourceFrames.length) throw Error('没有可用的画面');
   const maxFrames = options.maxFrames ?? 500;
-  let sampled = resampleFrames(sourceFrames, fps, { maxFrames });
-  let frames = sampled.frames;
-  let best = null;
-  let colorSteps = [colors, 192, 128, 96, 64, 48, 32, 24, 16, 8, 4].filter((value, index, list) =>
+  const sampled = fps === 0
+    ? {
+        frames: sourceFrames.slice(0, maxFrames).map(frame => ({
+          ...frame, delayMs: Math.max(MIN_FRAME_DELAY_MS, frame.delayMs),
+        })),
+        truncated: sourceFrames.length > maxFrames,
+      }
+    : resampleFrames(sourceFrames, fps, { maxFrames });
+  const colorSteps = [colors, 128, 64, 32, 16].filter((value, index, list) =>
     value <= colors && list.indexOf(value) === index);
-  let colorIndex = 0;
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const quantized = quantizeFrames(frames, colorSteps[colorIndex], dither);
-    const gif = encodeGif(quantized.frames, quantized.palette, frames.map((frame) => frame.delayMs));
-    best = {
-      gif,
-      indices: quantized.frames,
-      palette: quantized.palette,
-      colorCount: quantized.colorCount,
-      frames,
-      durationMs: frames.reduce((sum, frame) => sum + frame.delayMs, 0),
-      fps,
-      dither,
-      budgetBytes,
-      fits: gif.length <= budgetBytes,
-      sourceTruncated: sampled.truncated,
-      decimated: frames.length < sampled.frames.length,
-    };
-    if (gif.length <= budgetBytes) break;
-    const ratio = budgetBytes / gif.length;
-    const target = Math.max(1, Math.floor(frames.length * Math.max(0.05, Math.min(0.9, ratio * 0.92))));
-    if (target < frames.length) {
-      frames = decimateFrames(frames, target);
-      continue;
+  let smallest = null;
+  let best = null;
+
+  // Keep the animation's original motion while trying smaller palettes.
+  // Once necessary, choose the palette that actually used the least space.
+  for (const count of colorSteps) {
+    for (const useDither of (count === colors && dither ? [true, false] : [false])) {
+      const quantized = quantizeFrames(sampled.frames, count, useDither);
+      const encoded = encodeAnimation(sampled.frames, quantized);
+      best = { ...encoded, quantized, dither: useDither };
+      if (!smallest || best.gif.length < smallest.gif.length) smallest = best;
+      if (best.gif.length <= budgetBytes) break;
     }
-    if (colorIndex < colorSteps.length - 1) {
-      colorIndex++;
-      continue;
-    }
-    break;
+    if (best.gif.length <= budgetBytes) break;
   }
-  return best;
+
+  let decimated = false;
+  if (best.gif.length > budgetBytes) {
+    best = smallest;
+    const originals = sampled.frames.map((frame, position) => ({ ...frame, position }));
+    let count = originals.length;
+    while (best.gif.length > budgetBytes && count > 1) {
+      const ratio = budgetBytes / best.gif.length;
+      count = Math.max(1, Math.min(count - 1, Math.floor(count * ratio)));
+      const frames = decimateFrames(originals, count);
+      const indices = frames.map(frame => best.quantized.frames[frame.position]);
+      best = { ...best, ...encodeAnimation(frames, { ...best.quantized, frames: indices }) };
+      decimated = true;
+    }
+  }
+
+  const { quantized, ...result } = best;
+  return {
+    ...result,
+    palette: quantized.palette,
+    colorCount: quantized.colorCount,
+    fps,
+    encodedFps: result.frames.length * 1000 / result.durationMs,
+    budgetBytes,
+    fits: result.gif.length <= budgetBytes,
+    sourceTruncated: sampled.truncated,
+    decimated,
+  };
 }
 
 export function gifSummary(bytes) {

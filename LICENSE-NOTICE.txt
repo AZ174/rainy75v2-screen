@@ -1,6 +1,7 @@
 来源与许可
 
-社区项目：https://github.com/xixiaotiam1219-lab/rainy75v2-tft
+Fork from https://github.com/Toooooooday/rainy75v2-bongocat-screen
+上游固件项目：https://github.com/xixiaotiam1219-lab/rainy75v2-tft
 程序与构建工具的 MIT 许可见 LICENSE；各类文件的许可范围见 THIRD_PARTY_NOTICES.md。
 
 factory 中的原厂镜像及衍生固件中的原厂部分归 WOB 和相关权利人所有，不适用本项目 MIT 许可。

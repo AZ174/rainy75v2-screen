@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Rainy75 V2 custom GIF uploader: WebHID screen file transfer + browser-side
-// GIF conversion. The page is served locally by tools/gif_portable.py.
+// GIF conversion. The page is served locally by the local workbench.
 import {AppClient} from './hid.mjs';
 import {
   decodeGifToFrames,
@@ -14,8 +14,12 @@ import {
   GIF_SLOTS,
   SLOT_DESCRIPTIONS,
   slotFileName,
+  encodeScreenImage,
   uploadScreenFile,
   readScreenFiles,
+  readScreenFreeBytes,
+  screenGifBudget,
+  MAX_SCREEN_FILE,
   summarizeFiles,
   formatBytes,
   formatDuration,
@@ -28,6 +32,8 @@ const CAT_PROTOCOL = 0x4341;
 
 let app = null;
 let files = [];
+let revision = null;
+let freeBytes = null;
 let summary = {slots: {}, total: 0, hasCat: false, count: 0};
 let source = null;
 let generated = null;
@@ -75,9 +81,31 @@ function readBackground() {
 }
 
 function readBudget() {
-  const value = Number($('budget').value);
-  if (!Number.isFinite(value) || value <= 0) return 384 * 1024;
-  return Math.max(32, Math.min(4096, Math.round(value))) * 1024;
+  return screenGifBudget(freeBytes, Number($('budget').value));
+}
+
+function buildMedia(budgetBytes) {
+  if (source.kind === 'image') {
+    const bytes = encodeScreenImage(source.frames[0].rgba);
+    return { kind: 'image', bytes, budgetBytes, fits: bytes.length <= budgetBytes };
+  }
+  const built = buildAnimation(source.frames, {
+    fps: Number($('fps').value),
+    colors: Number($('colors').value) || 256,
+    dither: $('dither').checked,
+    budgetBytes,
+  });
+  return { ...built, bytes: built.gif, kind: 'gif' };
+}
+
+function updateMediaControls() {
+  const kind = source?.kind;
+  for (const id of ['gif-settings', 'color-settings', 'dither-settings', 'play']) {
+    $(id).hidden = kind !== 'gif';
+  }
+  $('convert').textContent = kind === 'image' ? '生成屏幕图片'
+    : kind === 'gif' ? '生成屏幕 GIF' : '生成屏幕素材';
+  updateSlotNote();
 }
 
 function formatSpeed(bytesPerSecond) {
@@ -90,13 +118,14 @@ function update() {
   $('connect').disabled = busy;
   $('refresh').disabled = busy || !app;
   $('convert').disabled = busy || !source;
-  $('upload').disabled = busy || !app || !generated || !$('confirm').checked;
+  $('upload').disabled = busy || !app || !generated || freeBytes === 0 || !$('confirm').checked;
   $('restore').disabled = busy || !app;
   $('file').disabled = busy;
   for (const id of ['fit', 'background', 'fps', 'colors', 'dither', 'budget', 'slot']) {
     $(id).disabled = busy;
   }
   $('confirm').disabled = busy || !app;
+  updateMediaControls();
 }
 
 function drawBlack() {
@@ -141,13 +170,14 @@ function startPreviewLoop() {
     }
     if (preview.last) preview.acc += timestamp - preview.last;
     preview.last = timestamp;
-    const delay = Math.max(20, preview.delays[preview.index] || 100);
-    let guard = 0;
-    while (preview.acc >= delay && guard++ < 12) {
+    const previous = preview.index;
+    for (let guard = 0; guard < 12; guard++) {
+      const delay = Math.max(20, preview.delays[preview.index] || 100);
+      if (preview.acc < delay) break;
       preview.acc -= delay;
       preview.index = (preview.index + 1) % preview.frames.length;
     }
-    drawPreview();
+    if (preview.index !== previous) drawPreview();
     preview.raf = requestAnimationFrame(tick);
   };
   preview.raf = requestAnimationFrame(tick);
@@ -163,7 +193,7 @@ function setPreviewSource() {
 }
 
 function setPreviewGenerated() {
-  if (!generated) {
+  if (!generated || generated.kind==='image') {
     setPreviewSource();
     return;
   }
@@ -205,7 +235,7 @@ function renderFiles() {
   body.replaceChildren();
   const rows = [...files];
   const order = (name) => {
-    const slot = GIF_SLOTS.findIndex((item) => `${item}.GIF` === name);
+    const slot = GIF_SLOTS.findIndex((item) => name===slotFileName(item) || name===slotFileName(item,'image'));
     if (slot >= 0) return slot;
     if (name === 'CAT.BIN') return 10;
     return 20;
@@ -228,13 +258,14 @@ function renderFiles() {
       const size = document.createElement('td');
       size.textContent = formatBytes(file.bytes);
       const slot = document.createElement('td');
-      const index = GIF_SLOTS.findIndex((item) => `${item}.GIF` === file.name);
+      const index = GIF_SLOTS.findIndex((item) => file.name===slotFileName(item) || file.name===slotFileName(item,'image'));
       slot.textContent = index >= 0 ? GIF_SLOTS[index] : file.name === 'CAT.BIN' ? '打字猫素材' : '—';
       row.append(name, size, slot);
       body.append(row);
     }
   }
   $('info-total').textContent = formatBytes(summary.total);
+  renderBudget();
   const missing = GIF_SLOTS.filter((slot) => !summary.slots[slot]);
   const parts = [`屏幕文件合计 ${formatBytes(summary.total)}（${summary.count} 个）`];
   parts.push(summary.hasCat ? 'CAT.BIN 存在（约 597 KiB）' : '未找到 CAT.BIN');
@@ -244,11 +275,25 @@ function renderFiles() {
   update();
 }
 
+function renderBudget() {
+  $('info-free').textContent = freeBytes === null ? '当前屏幕版本未返回' : formatBytes(freeBytes);
+  const limit = readBudget();
+  $('budget-note').textContent = freeBytes === null
+    ? `未读取到剩余空间。自动模式暂按传输上限 ${formatBytes(MAX_SCREEN_FILE)} 转换，屏幕报告空间不足时再压缩。`
+    : `设备剩余 ${formatBytes(freeBytes)}，本次转换预算 ${formatBytes(limit)}。`;
+}
+
+async function refreshCapacity() {
+  freeBytes = await readScreenFreeBytes(app, revision).catch(() => null);
+  renderBudget();
+}
+
 function updateSlotNote() {
   const slot = $('slot').value;
   const exists = Boolean(summary.slots[slot]);
   const description = SLOT_DESCRIPTIONS[slot] || '';
-  $('slot-note').textContent = `${description}${app ? (exists ? ' 当前屏幕已有该文件。' : ' 当前屏幕没有该文件。') : ''}`;
+  const target = source ? `将写入 ${slotFileName(slot, source.kind)}。 ` : '';
+  $('slot-note').textContent = `${target}${description}${app ? (exists ? ' 当前屏幕已有该文件。' : ' 当前屏幕没有该文件。') : ''}`;
 }
 
 async function connect() {
@@ -261,13 +306,13 @@ async function connect() {
       await app.close().catch(() => {});
       app = null;
     }
+    revision = null;
+    freeBytes = null;
     app = await AppClient.connect();
-    const [cap, revision, protocol, active] = await Promise.all([
-      app.queryIps(0).catch(() => null),
-      app.queryIps(18).catch(() => null),
-      app.queryIps(13).catch(() => null),
-      app.queryIps(7).catch(() => null),
-    ]);
+    revision = await app.queryIps(18).catch(() => null);
+    const cap = revision === null ? null : await app.queryIps(0).catch(() => null);
+    const protocol = revision === null ? null : await app.queryIps(13).catch(() => null);
+    const active = revision === null ? null : await app.queryIps(7).catch(() => null);
     let listError = null;
     try {
       files = await readScreenFiles(app);
@@ -276,11 +321,14 @@ async function connect() {
       listError = error;
     }
     summary = summarizeFiles(files);
+    await refreshCapacity();
     renderDevice({cap, revision, protocol, active});
     renderFiles();
     if (listError) setDeviceStatus(`已连接，但文件列表读取失败：${listError.message}。可以点“刷新文件列表”重试。`);
   } catch (error) {
     app = null;
+    revision = null;
+    freeBytes = null;
     summary = {slots: {}, total: 0, hasCat: false, count: 0};
     files = [];
     setDeviceStatus(`连接失败：${error.message}`);
@@ -289,6 +337,7 @@ async function connect() {
   } finally {
     busy = false;
     update();
+    if (source) scheduleConvert(0);
   }
 }
 
@@ -296,6 +345,7 @@ async function refreshFiles() {
   if (!app) throw Error('尚未连接屏幕');
   files = await readScreenFiles(app);
   summary = summarizeFiles(files);
+  await refreshCapacity();
   renderFiles();
 }
 
@@ -373,7 +423,9 @@ async function chooseFile(file) {
     const isGif = bytes.length >= 6 &&
       bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 &&
       bytes[3] === 0x38 && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61;
-    source = await decodeSourceBytes(bytes, isGif ? 'gif' : 'image', file.name);
+    const kind = isGif ? 'gif' : 'image';
+    if (source?.kind !== kind) $('confirm').checked = false;
+    source = await decodeSourceBytes(bytes, kind, file.name);
     generated = null;
     const details = source.kind === 'gif'
       ? `${source.name} · ${source.sourceWidth}×${source.sourceHeight} · ${source.sourceFrames} 帧 · ${formatDuration(source.durationMs)}`
@@ -389,7 +441,7 @@ async function chooseFile(file) {
     generated = null;
     $('source-info').textContent = `无法读取：${error.message}`;
     setUploadStatus(`无法读取文件：${error.message}`);
-    drawBlack();
+    setPreviewSource();
     updateOutput();
   } finally {
     busy = false;
@@ -426,18 +478,30 @@ function updateOutput() {
     $('budget-warning').hidden = true;
     return;
   }
-  const budgetKiB = Math.round(generated.budgetBytes / 1024);
+  if (generated.kind==='image') {
+    $('output-info').textContent = '320×172 · 原厂 RGB565 静态图片';
+    $('output-size').textContent = `文件 ${formatBytes(generated.bytes.length)}`;
+    $('output-frames').textContent = '静态';
+    $('output-duration').textContent = '—';
+    $('budget-warning').hidden = generated.fits;
+    if (!generated.fits) $('budget-warning').textContent = '静态图片大小固定。请释放空间或取消手动预算。';
+    return;
+  }
+  const budgetText = formatBytes(generated.budgetBytes);
   const notes = [];
-  if (generated.decimated) notes.push('为放入预算已抽稀帧');
+  if (generated.decimated) notes.push('预算不足，已减少部分动作帧');
+  if ($('dither').checked && !generated.dither) notes.push('已关闭抖动以保留动作帧');
   if (generated.sourceTruncated) notes.push('源文件帧数过多，已截断');
-  $('output-info').textContent = `${generated.frames.length} 帧 · ${generated.colorCount} 色 · ${generated.fits ? '已放入' : '超出'} ${budgetKiB} KiB 预算${notes.length ? `（${notes.join('，')}）` : ''}。`;
-  $('output-size').textContent = `文件 ${formatBytes(generated.gif.length)}`;
-  $('output-frames').textContent = `帧数 ${generated.frames.length}`;
+  $('output-info').textContent = `${generated.frames.length} 帧 · ${generated.colorCount} 色 · ${generated.fits ? '已放入' : '超出'} ${budgetText} 预算${notes.length ? `（${notes.join('，')}）` : ''}。`;
+  $('output-size').textContent = `文件 ${formatBytes(generated.bytes.length)}`;
+  $('output-frames').textContent = generated.frames.length>1
+    ? `${generated.frames.length} 帧 · 编码 ${generated.encodedFps.toFixed(1)} 帧/秒`
+    : '单帧';
   $('output-duration').textContent = `时长 ${formatDuration(generated.durationMs)}`;
   const over = !generated.fits;
   $('budget-warning').hidden = !over;
   if (over) {
-    $('budget-warning').textContent = `当前输出 ${formatBytes(generated.gif.length)}，超过 ${budgetKiB} KiB 预算。仍然可以上传；如果屏幕返回空间不足，网页会自动再压缩重试，也可以先调低帧率、颜色数或预算。`;
+    $('budget-warning').textContent = `当前输出 ${formatBytes(generated.bytes.length)}，超过 ${budgetText} 预算。请释放屏幕空间，或缩短动画后再上传。`;
   }
 }
 
@@ -445,21 +509,16 @@ async function convert() {
   if (!source || busy) return;
   busy = true;
   update();
-  setUploadStatus('正在生成屏幕 GIF…');
+  setUploadStatus('正在生成屏幕素材…');
   await new Promise((resolve) => setTimeout(resolve, 30));
   try {
-    const built = buildAnimation(source.frames, {
-      fps: Number($('fps').value) || 15,
-      colors: Number($('colors').value) || 256,
-      dither: $('dither').checked,
-      budgetBytes: readBudget(),
-    });
+    const built = buildMedia(readBudget());
     generated = built;
     updateOutput();
     setPreviewGenerated();
     setUploadStatus(built.fits
-      ? `已生成 ${formatBytes(built.gif.length)}。可以上传到屏幕。`
-      : `已生成 ${formatBytes(built.gif.length)}，超过预算。可以上传重试或先调低参数。`);
+      ? `已生成 ${formatBytes(built.bytes.length)}。可以上传到屏幕。`
+      : `已生成 ${formatBytes(built.bytes.length)}，超过可用预算。`);
   } catch (error) {
     generated = null;
     updateOutput();
@@ -491,15 +550,27 @@ async function upload() {
     return;
   }
   const slot = $('slot').value;
-  const fileName = slotFileName(slot);
-  let bytes = generated.gif;
-  let budget = readBudget();
+  const fileName = slotFileName(slot,source.kind);
+  let bytes;
+  let budget;
   let attempt = 0;
   busy = true;
   update();
   $('progress').value = 0;
   const started = performance.now();
   try {
+    await refreshCapacity();
+    budget = readBudget();
+    if (!budget) throw Error('屏幕没有可用空间。');
+    if (generated.budgetBytes !== budget) {
+      setUploadStatus('正在按当前剩余空间重新转换…');
+      await new Promise(resolve => setTimeout(resolve, 30));
+      generated = buildMedia(budget);
+      updateOutput();
+      setPreviewGenerated();
+    }
+    bytes = generated.bytes;
+    if (!generated.fits) throw Error('素材超过当前可用预算。');
     for (;;) {
       try {
         await uploadScreenFile(app, {
@@ -522,19 +593,23 @@ async function upload() {
         break;
       } catch (error) {
         if (error?.status === 4 && source && attempt < 2) {
+          const measured = error.freeBytes;
+          const smaller = Number.isInteger(measured)
+            ? measured
+            : Math.max(1, Math.floor(Math.min(budget, bytes.length) * 0.55 / 1024)) * 1024;
+          if (Number.isInteger(measured)) {
+            freeBytes = measured;
+            renderBudget();
+          }
+          if (source.kind!=='gif' || !smaller || smaller >= budget) throw error;
           attempt++;
-          budget = Math.max(64 * 1024, Math.floor(budget * 0.55));
-          $('budget').value = Math.round(budget / 1024);
-          setUploadStatus(`屏幕空间不足，自动压缩到 ${Math.round(budget / 1024)} KiB 后重试（${attempt}/2）…`);
+          budget = smaller;
+          setUploadStatus(`屏幕空间不足，按 ${formatBytes(budget)} 重新压缩后重试（${attempt}/2）…`);
           await new Promise((resolve) => setTimeout(resolve, 350));
-          const built = buildAnimation(source.frames, {
-            fps: Number($('fps').value) || 15,
-            colors: Number($('colors').value) || 256,
-            dither: $('dither').checked,
-            budgetBytes: budget,
-          });
+          const built = buildMedia(budget);
+          if (!built.fits) throw error;
           generated = built;
-          bytes = built.gif;
+          bytes = built.bytes;
           updateOutput();
           setPreviewGenerated();
           $('progress').value = 0;
@@ -582,8 +657,8 @@ async function restoreCat() {
   update();
   $('progress').value = 0;
   try {
-    const response = await fetch('../images/screen/S1.GIF', {cache: 'no-store'});
-    if (!response.ok) throw Error('安装包里缺少 images/screen/S1.GIF');
+    const response = await fetch('../images/link-screen/S1.GIF', {cache: 'no-store'});
+    if (!response.ok) throw Error('安装包里缺少 images/link-screen/S1.GIF');
     const bytes = new Uint8Array(await response.arrayBuffer());
     setUploadStatus('正在写入打字猫 S1 标记画面…');
     await uploadScreenFile(app, {
@@ -613,10 +688,11 @@ async function restoreCat() {
 function resetParameters() {
   $('fit').value = 'contain';
   $('background').value = '#000000';
-  $('fps').value = '15';
+  $('fps').value = '0';
   $('colors').value = '256';
   $('dither').checked = false;
-  $('budget').value = '384';
+  $('budget').value = '';
+  renderBudget();
   if (source) scheduleRebuild(0);
 }
 
@@ -633,6 +709,7 @@ function bindEvents() {
       .finally(() => {
         busy = false;
         update();
+        if (source) scheduleConvert(0);
       });
   });
   $('file').addEventListener('change', () => {
@@ -664,7 +741,10 @@ function bindEvents() {
   $('fps').addEventListener('change', () => scheduleConvert(0));
   $('colors').addEventListener('change', () => scheduleConvert(0));
   $('dither').addEventListener('change', () => scheduleConvert(0));
-  $('budget').addEventListener('change', () => scheduleConvert(0));
+  $('budget').addEventListener('change', () => {
+    renderBudget();
+    scheduleConvert(0);
+  });
   $('slot').addEventListener('change', () => {
     updateSlotNote();
     update();
@@ -685,13 +765,14 @@ function init() {
   drawBlack();
   startPreviewLoop();
   updateSlotNote();
+  renderBudget();
   updateOutput();
   update();
   if (!globalThis.navigator?.hid) {
     $('connect').disabled = true;
     setDeviceStatus('当前浏览器不支持 WebHID。请用桌面版 Chrome 或 Edge，并通过 localhost 打开本页。');
   } else if (!window.isSecureContext) {
-    setDeviceStatus('当前页面不是安全上下文。请用 01-Start.cmd / 04-GIF-Upload.cmd 启动本地服务后通过 127.0.0.1 打开。');
+    setDeviceStatus('当前页面不是安全上下文。请用 01-Start.cmd / 04-Media-Upload.cmd 启动本地服务后通过 127.0.0.1 打开。');
   } else {
     setDeviceStatus('尚未连接。请先读取设备。');
   }

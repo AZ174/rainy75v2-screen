@@ -6,13 +6,30 @@
 // write S1.GIF and CAT.BIN; this module generalises the same transport to any
 // slot file so the GIF lab can write S1.GIF ... S4.GIF.
 import {crc16} from './protocol.mjs';
+import {SCREEN_WIDTH, SCREEN_HEIGHT} from './gif-codec.mjs';
 
 export const GIF_SLOTS = ['S1', 'S2', 'S3', 'S4'];
 export const CHUNK_BYTES = 232;
-export const MAX_SCREEN_FILE = 4 * 1024 * 1024;
+// Chunks use a zero-based, unsigned 16-bit sequence.
+export const MAX_SCREEN_FILE = 0x10000 * CHUNK_BYTES;
+export const STORAGE_QUERY_REVISION = 0x4362;
+const FAT_SECTOR_BYTES = 4096;
+
+export async function readScreenFreeBytes(app, revision) {
+  if (!app || !(revision >= STORAGE_QUERY_REVISION)) return null;
+  const sectors = await app.queryIps(31);
+  return sectors === 0xffff ? null : sectors * FAT_SECTOR_BYTES;
+}
+
+export function screenGifBudget(freeBytes, manualKiB) {
+  const manual = Number.isFinite(manualKiB) && manualKiB > 0
+    ? Math.floor(manualKiB) * 1024
+    : MAX_SCREEN_FILE;
+  return Math.min(freeBytes ?? MAX_SCREEN_FILE, manual, MAX_SCREEN_FILE);
+}
 
 export const SLOT_DESCRIPTIONS = {
-  S1: '打字猫默认槽位。写入自定义 GIF 会替换打字猫画面；CAT.BIN 不会被改动。',
+  S1: '打字猫默认槽位。写入自定义图片或 GIF 会替换打字猫画面；CAT.BIN 不会被改动。',
   S2: '第二个 GIF 槽位。在键盘上切到 S2 查看。',
   S3: '第三个 GIF 槽位。在键盘上切到 S3 查看。',
   S4: '第四个 GIF 槽位。在键盘上切到 S4 查看。',
@@ -43,9 +60,23 @@ export function assetName(name) {
   return base.padEnd(8, ' ') + extension.padEnd(3, ' ');
 }
 
-export function slotFileName(slot) {
+export function slotFileName(slot, kind = 'gif') {
   if (!GIF_SLOTS.includes(slot)) throw Error(`未知槽位 ${slot}`);
-  return `${slot}.GIF`;
+  if (kind !== 'gif' && kind !== 'image') throw Error('未知素材格式');
+  return `${slot}.${kind === 'image' ? 'BIN' : 'GIF'}`;
+}
+
+export function encodeScreenImage(rgba) {
+  const pixels = SCREEN_WIDTH * SCREEN_HEIGHT;
+  if (rgba.length !== pixels * 4) throw Error('请选择 320×172 的图片画面');
+  const bytes = new Uint8Array(pixels * 2);
+  const output = new DataView(bytes.buffer);
+  for (let i = 0; i < pixels; i++) {
+    const p = i * 4;
+    const color = (rgba[p] >> 3) << 11 | (rgba[p + 1] >> 2) << 5 | (rgba[p + 2] >> 3);
+    output.setUint16(i * 2, color, true);
+  }
+  return bytes;
 }
 
 function abortError() {
@@ -69,7 +100,7 @@ export async function uploadScreenFile(app, {name, bytes, progress = () => {}, s
   if (!app || typeof app.stock !== 'function') throw Error('尚未连接屏幕');
   if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
   if (!bytes.length) throw Error('文件内容为空');
-  if (bytes.length > MAX_SCREEN_FILE) throw Error(`文件超过 ${Math.round(MAX_SCREEN_FILE / 1024)} KiB 上限`);
+  if (bytes.length > MAX_SCREEN_FILE) throw Error(`文件超过素材传输协议的 ${formatBytes(MAX_SCREEN_FILE)} 上限`);
   const padded = assetName(name);
   const crc = crc16(bytes);
   const begin = new Uint8Array(17);
@@ -139,7 +170,9 @@ export function summarizeFiles(rows) {
     total += row.bytes || 0;
     if (row.name === 'CAT.BIN') hasCat = true;
     for (const slot of GIF_SLOTS) {
-      if (row.name === `${slot}.GIF`) slots[slot] = row;
+      if (row.name === `${slot}.GIF` || row.name === `${slot}.BIN`) {
+        if (!slots[slot] || row.name.endsWith('.GIF')) slots[slot] = row;
+      }
     }
   }
   return {slots, total, hasCat, count: rows?.length || 0};

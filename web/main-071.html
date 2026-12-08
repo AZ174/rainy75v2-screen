@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rainy75 V2 主控 0.71 工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section>
+    <h2>Rainy75 V2 主控 0.71 工作台</h2>
+    <p>4365 连接菜单需搭配 0.71 连接菜单版。按 Fn＋→ 打开菜单，按 Fn＋右 Ctrl 显示或隐藏状态栏。
+       <a href="../manual/MAIN-071-MENU.txt">安装、验收与恢复</a> · <a href="cat.html">返回屏幕工作台</a></p>
+    <label>主控镜像
+      <select id="image">
+        <option value="link">0.71 连接菜单版（配套 4365）</option>
+        <option value="stock">恢复 WOBHub 原厂 0.71</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="prepare" type="button">校验镜像</button>
+      <button id="read-version" type="button">读取有线键盘版本</button>
+    </div>
+    <label class="check"><input id="confirm" type="checkbox">已核对 Rainy75 V2 主控 0.71，保留原厂 0.71 恢复镜像</label>
+    <div class="row">
+      <button id="enter" type="button" disabled>进入主控升级模式</button>
+      <button id="boot" type="button" disabled>连接主控升级设备</button>
+      <button id="flash" class="primary" type="button" disabled>烧录主控并读回校验</button>
+    </div>
+    <progress id="progress" aria-label="烧录进度" max="1" value="0"></progress>
+    <output id="message" role="status" aria-live="polite">请选择镜像并校验。已在升级模式的设备可选择原厂 0.71 恢复。</output>
+  </section>
+</main>
+<script type="module" src="main-071.mjs"></script>
+</body>
+</html>

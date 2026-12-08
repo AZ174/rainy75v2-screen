@@ -106,7 +106,7 @@ function parseGifStructure(bytes) {
 }
 
 test('the shipped S1.GIF has the expected dimensions, loop and cat marker', async () => {
-  const bytes = new Uint8Array(await readFile(new URL('images/screen/S1.GIF', root)));
+  const bytes = new Uint8Array(await readFile(new URL('images/link-screen/S1.GIF', root)));
   const summary = gifSummary(bytes);
   assert.equal(summary.valid, true);
   assert.equal(summary.width, SCREEN_WIDTH);
@@ -225,4 +225,43 @@ test('buildAnimation shrinks the file to the requested budget', () => {
   assert.equal(built.decimated, true);
   const summary = gifSummary(built.gif);
   assert.equal(summary.frames, built.frames.length);
+});
+
+
+test('the GIF budget reduces palette detail before dropping animation frames', () => {
+  const frames = Array.from({length: 48}, (_, index) => gradientFrame(index, 50));
+  const built = buildAnimation(frames, {fps: 20, colors: 256, budgetBytes: 384 * 1024});
+  assert.ok(built.fits);
+  assert.equal(built.decimated, false);
+  assert.ok(built.colorCount < 256);
+  const summary = gifSummary(built.gif);
+  assert.equal(summary.frames, 48);
+  assert.equal(summary.durationMs, 2400);
+  assert.equal(built.encodedFps, 20);
+});
+
+test('identical adjacent frames share a hold and centisecond rounding preserves the loop time', () => {
+  const sequence = [
+    solidFrame([255, 0, 0], 33),
+    solidFrame([255, 0, 0], 33),
+    solidFrame([0, 255, 0], 33),
+    solidFrame([0, 0, 255], 33),
+  ];
+  const built = buildAnimation(sequence, {fps: 50});
+  assert.equal(built.decimated, false);
+  assert.deepEqual(built.frames.map(frame => frame.delayMs), [80, 20, 30]);
+  assert.equal(gifSummary(built.gif).durationMs, 130);
+});
+
+
+test('source-rate mode preserves a variable frame cadence and rates above 20 fps', () => {
+  const source = [20, 20, 30, 20, 40, 20].map((delay, index) =>
+    solidFrame([40 * index, 0, 0], delay));
+  const built = buildAnimation(source, {fps: 0});
+  assert.equal(built.decimated, false);
+  assert.deepEqual(built.frames.map(frame => frame.delayMs), source.map(frame => frame.delayMs));
+  const summary = gifSummary(built.gif);
+  assert.equal(summary.frames, 6);
+  assert.equal(summary.durationMs, 150);
+  assert.equal(built.encodedFps, 40);
 });

@@ -49,3 +49,5 @@
   .info-grid,.two-col{grid-template-columns:1fr}
   .gif-page .row button{flex-grow:1}
 }
+
+.gif-page [hidden]{display:none}
