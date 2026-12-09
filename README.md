@@ -2,9 +2,10 @@
 
 [English](README.en.md)
 
-** 温馨提示：因为键盘品控有差异，不保证所有rainy75v2均能正常使用，选择下载本固件即了解键盘pcb和屏幕pcb刷入本固件可能造成的损坏。并了解硬件损坏与固件本身无关。**
+**温馨提示：因为键盘品控有差异，不保证所有rainy75v2均能正常使用，选择下载本固件即了解键盘pcb和屏幕pcb刷入本固件可能造成的损坏。并了解硬件损坏与固件本身无关。**
 
-** 本固件仅为学习使用，请在下载后24小时之内删除 **
+**本固件仅为学习使用，请在下载后24小时之内删除**
+
 Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday/rainy75v2-bongocat-screen)，上游固件项目为 [rainy75v2-tft](https://github.com/xixiaotiam1219-lab/rainy75v2-tft)。
 
 给 Rainy75 V2 原装 320×172 IPS 小屏增加打字猫、快捷菜单和常驻状态栏，并通过一个本地网页上传静态图片和 GIF。
