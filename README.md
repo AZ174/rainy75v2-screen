@@ -12,7 +12,7 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 
 ![打字猫动画素材演示](manual/demo/typing.gif)
 
-## 已更新到 WOB 主控 0.89？
+## 已更新到 WOB 主控 0.89
 
 本次测试版配套 **4365 屏幕 + 0.89 连接菜单版主控**。基于 [WOBHub](https://www.wobwxe.com/) 的 `20261211-1beta2` 主控镜像。已通过离线模拟，实机刷写、无线连接及 WOBHub 联调待验证。
 
