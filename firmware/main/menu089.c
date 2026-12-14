@@ -1,24 +1,25 @@
 /* SPDX-License-Identifier: MIT */
-/* Exact Rainy75 V2 0.71 addresses. See tools/build_main_071.py. */
+/* Exact Rainy75 V2 0.89 addresses. See tools/build_main_089.py. */
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
 #define WORD(address) (*(volatile u32 *)(address))
 #define BYTE(address) (*(volatile u8 *)(address))
-#define GP 0x20011940u
-#define IPS_PRESENT WORD(GP+0x25cu)
-#define IPS_AWAKE WORD(GP-0x68cu)
-#define FN_LAYER WORD(GP-0x358u)
-#define HID_LEDS BYTE(GP-0x48cu)
+#define GP 0x200120b0u
+#define IPS_PRESENT WORD(GP+0x3c0u)
+#define IPS_AWAKE WORD(GP-0x680u)
+#define FN_LAYER WORD(GP-0x33cu)
+#define HID_LEDS BYTE(GP-0x47cu)
 /* Committed by the stock Fn+A/S worker before rebuilding the keymap. */
-#define MAC_MODE BYTE(GP+0x47bu)
-#define LINK_MODE WORD(GP+0x218u)
-#define BT_SLOT BYTE(GP+0x49au)
-#define TICKS WORD(GP-0x300u)
-#define RGB_MODE BYTE(0x2001a7b8u)
-#define RGB_BRIGHTNESS BYTE(0x2001a7bcu)
-#define KEYS ((const volatile u8 *)0x20013f64u)
+#define MAC_MODE BYTE(GP+0x5dfu)
+#define LINK_MODE WORD(GP+0x370u)
+#define BT_SLOT BYTE(GP+0x5feu)
+#define TICKS WORD(GP-0x2c8u)
+#define RGB_MODE BYTE(0x20018de8u)
+#define RGB_BRIGHTNESS BYTE(0x20018decu)
+#define KEYS ((const volatile u8 *)0x20013924u)
+#define KEY_STRIDE 28u
 #define PENDING 0x80u
 #define MAC_SENT 0x04u
 #define BAR_HELD 0x08u
@@ -48,7 +49,7 @@ typedef struct {
 
 /* Eight bytes between initialized data and BSS. The builder includes both
  * words in the stock zero-fill loop. */
-#define display (*(volatile DisplayState *)0x20011468u)
+#define display (*(volatile DisplayState *)0x20011be8u)
 _Static_assert(sizeof(DisplayState)==8, "Display state must fit the alignment gap");
 
 static const u16 actions[4][3]={
@@ -57,12 +58,12 @@ static const u16 actions[4][3]={
     {0xc9,0xca,0xcb},    /* Consumer report bits 0, 1, 2. */
     {0xce,0xcf,0xcc},    /* Consumer report bits 5, 6, 3. */
 };
-#define STOCK_KEY ((void(*)(int,const volatile u8 *))0x20002b16u)
+#define STOCK_KEY ((void(*)(int,const volatile u8 *))0x20002c92u)
 
 static void send_display(u8 operation,u8 value)
 {
     const u8 frame[]={0xbe,0x1c,8,0x52,0x37,operation,value,0xed};
-    ((void(*)(const u8 *,unsigned))0x200010e2u)(frame,sizeof frame);
+    ((void(*)(const u8 *,unsigned))0x200010eau)(frame,sizeof frame);
 }
 
 static void show(unsigned page,unsigned detail)
@@ -73,16 +74,17 @@ static void show(unsigned page,unsigned detail)
     display.sent|=PENDING;
 }
 
-unsigned rainy_display_tick(void)
+/* The flash loop already called the first service. The RAM loop
+ * replaces two consecutive JALs, so it must call both services. */
+unsigned rainy_display_finish(void)
 {
-    ((void(*)(void))0x20004790u)();
-    unsigned stock_result=((unsigned(*)(void))0x2000736au)();
+    unsigned stock_result=((unsigned(*)(void))0x20006e66u)();
     for (unsigned i=0;i<KEY_COUNT;++i) {
         unsigned index=display.held[i]&0x7fu;
-        if (index && !KEYS[(index-1u)*64u]) display.held[i]=0;
+        if (index && !KEYS[(index-1u)*KEY_STRIDE]) display.held[i]=0;
     }
     u8 sent=display.sent;
-    if (!KEYS[(RIGHT_CTRL-1u)*64u]) sent&=~BAR_HELD;
+    if (!KEYS[(RIGHT_CTRL-1u)*KEY_STRIDE]) sent&=~BAR_HELD;
     if (!IPS_PRESENT || !IPS_AWAKE) {
         display.view=0;
         display.timing=0;
@@ -118,6 +120,12 @@ unsigned rainy_display_tick(void)
     return stock_result;
 }
 
+unsigned rainy_display_tick(void)
+{
+    ((void(*)(void))0x200056bcu)();
+    return rainy_display_finish();
+}
+
 static unsigned current_connection(void)
 {
     const unsigned mode=LINK_MODE;
@@ -139,18 +147,16 @@ static unsigned next_root(unsigned page,unsigned command)
 }
 
 /* The scan has resolved the Fn layer and hasn't built host reports yet. */
-void rainy_route_key(unsigned unused,const volatile u8 *key,unsigned unused2,
-                     unsigned unused3,const short *mapping)
+void rainy_route_key(unsigned unused,const volatile u8 *key,const short *mapping)
 {
     (void)unused;
-    (void)unused2;
-    (void)unused3;
+    /* 0.89 passes the resolved mapping address in a2. */
     /* Physical key object indices (one-based), verified against the
-     * stock 0.71 base map. Chords work with the Fn layer mapped to
+     * stock 0.89 base map. Chords work with the Fn layer mapped to
      * ordinary arrows, without changing settings in WOBHub. */
     static const u8 arrows[]={72,80,81,79}; /* Up, Down, Right, Left */
     unsigned page=display.view>>4;
-    const unsigned index=(((unsigned)key-(unsigned)KEYS)>>6)+1u;
+    const unsigned index=(((unsigned)key-(unsigned)KEYS)/KEY_STRIDE)+1u;
     for (unsigned i=0;i<KEY_COUNT;++i) {
         const unsigned held=display.held[i];
         if ((held&0x7fu)!=index) continue;

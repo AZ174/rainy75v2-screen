@@ -114,7 +114,7 @@ $('inspect').onclick=()=>run(async()=>{
     }catch{
       text+='\n当前屏幕固件没有返回容量。';
       const stock=await stockScreenVersion(app.io).catch(()=>null);
-      text+=stock===2?' 已读取到原厂屏幕 0.02，可以先安装「容量查询用屏幕固件」。':
+      text+=stock===2?' 版本寄存器返回 0.02，4365 也可能返回此值。请唤醒屏幕后重读。仅确认是原厂屏幕时才安装「容量查询用屏幕固件」。':
         ' 未读取到原厂屏幕版本。若已进入升级模式，请在固件区连接屏幕升级设备；没有容量核对记录时先安装容量查询版。';
     }
     try{
@@ -126,6 +126,7 @@ $('inspect').onclick=()=>run(async()=>{
         const revision=await app.queryIps(18);
         text+='\n屏幕修订 '+revision.toString(16).toUpperCase()+'。';
         if(revision===screenRevision){
+          if(version?.[2]===89)text+=' 已装 4365，更新主控可直接进入 0.89 主控工作台。';
           const error=await app.queryIps(16),pages=await app.queryIps(17);
           text+=' 素材错误码 '+error+'，素材缓存 '+pages+' 页。';
           if(error&&assetErrors[error])text+=' '+assetErrors[error]+'。';

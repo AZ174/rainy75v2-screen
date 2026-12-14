@@ -128,6 +128,13 @@ test('inspect displays device information',async()=>{
   assert.match(page.message(),/0\.99\.7/);assert.match(page.message(),/屏幕修订 4365/);
 });
 
+test('0.89 with an existing 4365 screen does not require an IPS install',async()=>{
+  const page=ui({version:[0,0,89,0],capacity:null,stock:2,revision:0x4365});
+  await page.click('inspect');
+  assert.match(page.message(),/已装 4365.*0\.89 主控工作台/);
+  assert.doesNotMatch(page.message(),/已读取到原厂屏幕/);
+});
+
 test('the 4365 artwork uploads to the default screen and rejects a different theme or revision',async()=>{
   const page=ui();
   page.get('overwrite').checked=true;

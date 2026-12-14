@@ -1,0 +1,35 @@
+{
+  "format": "rainy75v2-main/089-link-v1",
+  "target": "main",
+  "status": "offline tested; hardware and WOBHub compatibility pending",
+  "stockVersion": "0.89",
+  "stockRelease": "20261211-1beta2",
+  "appPid": 12405,
+  "iapPid": 12409,
+  "applicationBase": 8192,
+  "applicationEnd": 317440,
+  "codeStart": 315820,
+  "codeBytes": 1352,
+  "bytes": 309248,
+  "sha256": "56fc035b6ad79fe075ef3e1734f9d7184a7b3d1c0dde52aeffda4d7b7692b803",
+  "stockSha256": "15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05",
+  "screenRevision": 17253,
+  "patches": [
+    {
+      "fileOffset": 428,
+      "bytes": 4
+    },
+    {
+      "fileOffset": 14642,
+      "bytes": 8
+    },
+    {
+      "fileOffset": 49534,
+      "bytes": 8
+    },
+    {
+      "fileOffset": 152172,
+      "bytes": 8
+    }
+  ]
+}

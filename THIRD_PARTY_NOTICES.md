@@ -8,7 +8,7 @@
 
 `factory/ips-0.02.bin`、原厂恢复镜像，以及 `images/` 中衍生固件所包含的原厂程序，归 WOB 和相关权利人所有。这些二进制不因随包提供而适用 MIT 许可。
 
-`factory/main-0.71.bin` 来自 [WOBHub](https://www.wobwxe.com/) 的 Rainy75 V2 固件资源 20261124-1，同样归原权利人所有。主控测试工作台沿用本机提供的《RAINY75 V2烧录工具》的 WCH 升级包格式和流程。
+`factory/main-0.89.bin` 来自 [WOBHub](https://www.wobwxe.com/) 的 Rainy75 V2 [主控固件 20261211-1beta2](https://www.wobwxe.com/firmware/rainy75v2/20261211-1beta2/main-core.bin)（307628 字节，SHA-256 为 `15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05`），同样归原权利人所有。主控测试工作台沿用本机提供的《RAINY75 V2烧录工具》的 WCH 升级包格式和流程。
 
 ## 视觉素材
 

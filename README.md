@@ -12,21 +12,29 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 
 ![打字猫动画素材演示](manual/demo/typing.gif)
 
+## 已更新到 WOB 主控 0.89？
+
+本次测试版配套 **4365 屏幕 + 0.89 连接菜单版主控**。基于 [WOBHub](https://www.wobwxe.com/) 的 `20261211-1beta2` 主控镜像。已通过离线模拟，实机刷写、无线连接及 WOBHub 联调待验证。
+
+- **屏幕已装 4365**。WOBHub 更新主控会覆盖菜单补丁。保留屏幕和素材，直接按下文第 4 步刷主控。无需刷接收器。
+- **主控仍为 0.71**。可继续用 [v4365](https://github.com/AZ174/rainy75v2-screen/releases/tag/v4365)。如需迁移，先备份键位，用 WOBHub 将主控更新到 0.89，再使用本包。其他版本请勿混刷。
+- **刷后验证**。原厂版和连接菜单版都回报 0.89。用 Fn＋→ 打开菜单，按 Fn＋右 Ctrl 两次检查状态栏，再用另一把键盘测试 2.4G 下的 CAPS 同步。
+
 ## 功能
 
 - **4365 屏幕**显示电量、USB／2.4G／蓝牙、WIN／Mac 和 CAPS。状态栏默认出现在所有显示槽位，按 **Fn＋右 Ctrl** 切换显示。S1 安装配套素材后可显示随按键活动的打字猫。
 - **Fn＋→** 打开 `MENU`。按住 Fn，用 **↑／↓** 选择或调节，**→** 确认，**←** 返回或退出。菜单覆盖打字猫、静态图片、GIF 和原厂显示页面，可调屏幕背光、键盘灯光和灯效，也可控制系统音量及媒体播放。新增「系统模式」和「连接模式」，可查看并切换 WIN／Mac、USB、2.4G 和蓝牙 1／2／3。音量页发送媒体键，实时音量由电脑管理。
-- **0.71 连接菜单版**在开机或唤醒时发送当前模式，并在约 3 秒内补发两次。随后仅在键盘的 WIN／Mac 模式变化时发送。2.4G 下的 CAPS 同步由主控处理，日常使用无需常驻程序。
+- **0.89 连接菜单版**在开机或唤醒时发送当前模式，并在约 3 秒内补发两次。随后仅在键盘的 WIN／Mac 模式变化时发送。2.4G 下的 CAPS 同步由主控处理，日常使用无需常驻程序。
 - **图片和 GIF 共用上传页面**。静态图片写入屏幕原生 RGB565 槽位，GIF 默认尽量保留原始帧间隔，并按 4365 读取的可用空间计算预算。
 
 ## 安装与使用
 
-1. 从 GitHub 的 **Releases** 下载 `Rainy75V2-4365-Windows.zip` 并完整解压，确认目录包含 `runtime/`。关闭 WOBHub 等键盘工具，用 USB 数据线直连键盘，切到有线模式。双击 `01-Start.cmd`，在桌面 Edge 或 Chrome 打开工作台。
+1. 从 [GitHub Releases](https://github.com/AZ174/rainy75v2-screen/releases) 下载 `Rainy75V2-4365-089-Windows.zip` 并完整解压，确认目录包含 `runtime/`。关闭 WOBHub 等键盘工具，用 USB 数据线直连键盘，切到有线模式。双击 `01-Start.cmd`，在桌面 Edge 或 Chrome 打开工作台。
 2. 点「读取设备」，核对原装屏幕和芯片信息。原厂屏幕 0.02 无法返回容量时，先按 [安装说明](manual/START-HERE.txt) 使用包内的容量查询镜像。
 3. 选择「打字猫雨青中文屏幕 4365（连接菜单）」。校验固件、勾选确认、进入升级模式，连接 **PID 0x3078**，再点「烧录并校验」。如要启用打字猫且尚无配套素材，上传「默认素材 4365」后切到 S1。
-4. 需要菜单和状态同步功能时，进入「0.71 主控工作台」，读取并确认主控版本为 **0.71**。选择「0.71 连接菜单版（配套 4365）」，按页面提示连接 **PID 0x3079** 并烧录、读回校验。已安装 4365 的键盘可从这一步开始。设备已有配套的 CAT.BIN 和 S1 标记画面时，可直接沿用。
+4. 需要菜单和状态同步功能时，双击 `01-Start.cmd` 后进入「0.89 主控工作台」，读取并确认主控版本为 **0.89**。选择「0.89 连接菜单版（配套 4365）」，按页面提示连接 **PID 0x3079** 并烧录、读回校验。已安装 4365 的键盘可从这一步开始。设备已有配套的 CAT.BIN 和 S1 标记画面时，可直接沿用。
 
-需要时，可分别在屏幕和主控工作台恢复原厂 **IPS 0.02** 和 **主控 0.71**。若要恢复原来的槽位内容，请用事先保存的图片或 GIF 重新上传。更多细节见 [安装与恢复](manual/START-HERE.txt)、[菜单与主控](manual/MAIN-071-MENU.txt) 和 [故障排查](manual/TROUBLESHOOTING.txt)。
+需要时，可分别在屏幕和主控工作台恢复原厂 **IPS 0.02** 和 **主控 0.89**。若要恢复原来的槽位内容，请用事先保存的图片或 GIF 重新上传。更多细节见 [安装与恢复](manual/START-HERE.txt)、[菜单与主控](manual/MAIN-089-MENU.txt) 和 [故障排查](manual/TROUBLESHOOTING.txt)。
 
 ## 上传图片或 GIF
 
@@ -43,9 +51,11 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 ```powershell
 python -m pip install Pillow
 python tools/build_cat.py --art artwork/original --ips-stock factory/ips-0.02.bin --clang "C:/LLVM/bin/clang.exe" --out build
-python tools/build_main_071.py --stock factory/main-0.71.bin --clang "C:/LLVM/bin/clang.exe" --out build/main-071-link
+python tools/build_main_089.py --stock factory/main-0.89.bin --clang "C:/LLVM/bin/clang.exe" --out build/main-089-link
 node --test "tests/*.test.mjs"
 ```
+
+`build/main-089-link/` 包含主控镜像和清单。可选用 `python -m pip install unicorn==2.1.4` 和 `python tests/main_089_cpu.py` 模拟仓库 `images/` 下的主控镜像，覆盖原厂按键扫描、菜单、状态同步和连接切换。模拟器不连接键盘。
 
 `build/link-screen/` 包含生成的 4365 镜像、素材及清单。原厂恢复文件与容量查询镜像位于 `factory/` 和 `images/`。
 
