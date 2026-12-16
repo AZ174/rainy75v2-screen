@@ -30,6 +30,12 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 ## 安装与使用
 
 [安装视频已出](https://github.com/AZ174/rainy75v2-screen/blob/main/Rainy75V2-%E5%B0%8F%E5%B1%8F%E5%B9%95%E5%AE%89%E8%A3%85%E6%95%99%E7%A8%8B.html)
+
+
+
+https://github.com/user-attachments/assets/2b4edeb0-ccf4-4f5f-918e-c2017f90e3b9
+
+
 1. 从 [GitHub Releases](https://github.com/AZ174/rainy75v2-screen/releases) 下载 `Rainy75V2-4365-089-Windows.zip` 并完整解压，确认目录包含 `runtime/`。关闭 WOBHub 等键盘工具，用 USB 数据线直连键盘，切到有线模式。双击 `01-Start.cmd`，在桌面 Edge 或 Chrome 打开工作台。
 2. 点「读取设备」，核对原装屏幕和芯片信息。原厂屏幕 0.02 无法返回容量时，先按 [安装说明](manual/START-HERE.txt) 使用包内的容量查询镜像。
 3. 选择「打字猫雨青中文屏幕 4365（连接菜单）」。校验固件、勾选确认、进入升级模式，连接 **PID 0x3078**，再点「烧录并校验」。如要启用打字猫且尚无配套素材，上传「默认素材 4365」后切到 S1。
