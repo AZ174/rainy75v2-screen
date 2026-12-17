@@ -33,7 +33,11 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 
 
 
-https://github.com/user-attachments/assets/2b4edeb0-ccf4-4f5f-918e-c2017f90e3b9
+
+
+https://github.com/user-attachments/assets/b5899b97-0bc2-46b0-8719-aa280de759db
+
+
 
 
 1. 从 [GitHub Releases](https://github.com/AZ174/rainy75v2-screen/releases) 下载 `Rainy75V2-4365-089-Windows.zip` 并完整解压，确认目录包含 `runtime/`。关闭 WOBHub 等键盘工具，用 USB 数据线直连键盘，切到有线模式。双击 `01-Start.cmd`，在桌面 Edge 或 Chrome 打开工作台。
