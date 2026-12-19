@@ -13,7 +13,7 @@
   "bytes": 309248,
   "sha256": "56fc035b6ad79fe075ef3e1734f9d7184a7b3d1c0dde52aeffda4d7b7692b803",
   "stockSha256": "15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05",
-  "screenRevision": 17253,
+  "screenRevision": 17254,
   "patches": [
     {
       "fileOffset": 428,

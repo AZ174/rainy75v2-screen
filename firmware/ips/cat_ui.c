@@ -81,7 +81,7 @@ static struct {
     u8 asset_ready, file_open, asset_error, cache_slots, input_dirty, card_pending;
     u8 backdrop_stage, band_y, clip_paw, last_ear, press_transfer_pending;
     u8 caps_synced, native_caps, menu_seen, menu_active, menu_value, menu_y, menu_clip, menu_rows;
-    u8 bar_hidden, bar_ready, bar_y;
+    u8 bar_hidden, bar_ready, bar_y, bar_view, bar_seen;
     u8 scene_seen, worn, outgoing_hat, action_done, bird_pass, bird_on_frame;
 } ui;
 _Static_assert(2u*(PAW_PIXELS+2u*CARD_PIXELS)<=FRAME_PIXELS,
@@ -896,6 +896,14 @@ static void status(u16 *frame,u32 now)
     text(frame,caps_label,278,5,1,9,52,1,caps==2 ? ink : top_ink);
 }
 
+/* Weather artwork starts below the bar. Extend the first opaque row
+ * over old text or packed paw pixels when the cat's bar is hidden. */
+static MENU_CODE void fill_cat_top(u16 *frame)
+{
+    for (unsigned y=0;y<STATUS_ROWS;++y)
+        COPY_BYTES(frame+y*WIDTH,frame+STATUS_ROWS*WIDTH,2u*WIDTH);
+}
+
 static void rain(u16 *frame,u32 now,unsigned alpha,unsigned shelter)
 {
     for (unsigned i=0;i<42;++i) {
@@ -1200,6 +1208,9 @@ static void cat_scene(u16 *frame,u32 now,int pose,int quick,int shake,unsigned h
 #define STOCK_TRANSITION R8(0x2003edb3u)
 #define STOCK_PENDING_SLOT R8(0x2003edb7u)
 #define STOCK_S1_SLOT 2u
+/* Native slots 0/1 are system pages, 2..5 are S1..S4 (GIF or RGB565).
+ * The marker and the menu are separate views even on the same slot. */
+enum { BAR_CAT=6, BAR_MENU, BAR_PAUSED };
 #define STOCK_GIF_OBJECT R32(0x2003ede8u)
 #define STOCK_GIF_PIXELS 0x166cu
 #define VIDEO_RAM_END 0x2005f000u
@@ -1314,6 +1325,7 @@ static void paint(u32 now)
         if (!quick) {
             stats(frame,now);
             if (!ui.bar_hidden) status(frame,now);
+            else fill_cat_top(frame);
         }
     }
     ui.backdrop_stage=0;
@@ -1364,7 +1376,9 @@ int rainy_hook_start(void)
 
 static MENU_CODE unsigned clip_bar(u16 y,u16 height)
 {
-    if (!ui.bar_ready || ui.bar_hidden || ui.suspended || y>=STATUS_ROWS) return 0;
+    /* The loader draws the first frame before it commits the new slot. */
+    if (!ui.bar_ready || ui.bar_hidden || ui.suspended || y>=STATUS_ROWS ||
+        STOCK_TRANSITION==1u || ui.bar_view!=STOCK_GIF_SLOT) return 0;
     const unsigned overlap=STATUS_ROWS-y;
     return overlap<height?overlap:height;
 }
@@ -1401,6 +1415,24 @@ static MENU_CODE void bar_release(void)
     if (!ui.bar_buffer) return;
     CAT_FILE_FREE(ui.bar_buffer);
     ui.bar_buffer=0;
+}
+
+static MENU_CODE unsigned bar_update(u32 cat_object)
+{
+    const u8 view=ui.suspended?BAR_PAUSED:ui.menu_active?BAR_MENU:
+                  cat_object?BAR_CAT:STOCK_GIF_SLOT;
+    const u8 request=bar_request;
+    const u8 before=ui.bar_hidden;
+    /* OP_BAR carries the controller's persistent toggle bit. Use changes
+     * relative to this view so a wake replay cannot reverse the default. */
+    if (view!=ui.bar_view) {
+        ui.bar_view=view;
+        ui.bar_hidden=view>=STOCK_S1_SLOT && view<BAR_CAT;
+    } else if (request!=ui.bar_seen) {
+        ui.bar_hidden^=1u;
+    }
+    ui.bar_seen=request;
+    return before!=ui.bar_hidden;
 }
 
 /* Native content omits the 20 covered rows. Render the status strip only
@@ -1527,8 +1559,7 @@ void rainy_hook_image(void)
     const u32 obj=ui.suspended ? 0 : current_cat_object();
     /* Give the native transition worker the cache before it opens a slot. */
     const int leaving=obj && STOCK_TRANSITION==1u && STOCK_PENDING_SLOT!=STOCK_S1_SLOT;
-    const unsigned changed=ui.bar_hidden!=bar_request;
-    ui.bar_hidden=bar_request;
+    const unsigned changed=bar_update(leaving?0:obj);
     if (changed) {
         ui.bar_ready=0;
         ui.bar_y=0;

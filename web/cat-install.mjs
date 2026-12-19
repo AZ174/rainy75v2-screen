@@ -3,10 +3,10 @@ import {AppClient,FlashClient} from './hid.mjs';
 import {crc16,sha256,sum16,validateBuild,validateGif} from './protocol.mjs';
 
 const $=id=>document.getElementById(id);
-const screenRevision=0x4365;
+const screenRevision=0x4366;
 const defaultFolder='link-screen';
 const files={
-  [defaultFolder]:[defaultFolder,'rainy75v2-ips-cat.bin','打字猫雨青中文屏幕 4365（连接菜单）'],
+  [defaultFolder]:[defaultFolder,'rainy75v2-ips-cat.bin','打字猫雨青中文屏幕 4366（自动状态栏）'],
   custom:['custom','rainy75v2-ips-cat.bin','自定义素材屏幕'],
   probe:['probe-screen','rainy75v2-ips-probe.bin','容量查询用屏幕固件'],
   'restore-screen':['restore-screen','rainy75v2-ips-restore.bin','原厂屏幕'],
@@ -95,8 +95,11 @@ async function readThemeId(app){
 
 async function selectedTheme(app,m){
   const revision=await app.queryIps(18);
-  if(revision!==screenRevision||m.screenRevision!==screenRevision)
-    throw Error('请先安装配套的 4365 屏幕固件。');
+  // Both screens use identical default assets. Custom builds still require
+  // their own revision and theme identifier.
+  const compatibleDefault=revision===0x4365 && m.themeId===undefined;
+  if((revision!==screenRevision&&!compatibleDefault)||m.screenRevision!==screenRevision)
+    throw Error('请先安装配套的 4366 屏幕固件。');
   const id=await readThemeId(app);
   if(id!==(m.themeId??0))
     throw Error('屏幕固件与所选素材不配套。请先安装对应的默认或自定义屏幕固件。');
@@ -114,7 +117,7 @@ $('inspect').onclick=()=>run(async()=>{
     }catch{
       text+='\n当前屏幕固件没有返回容量。';
       const stock=await stockScreenVersion(app.io).catch(()=>null);
-      text+=stock===2?' 版本寄存器返回 0.02，4365 也可能返回此值。请唤醒屏幕后重读。仅确认是原厂屏幕时才安装「容量查询用屏幕固件」。':
+      text+=stock===2?' 版本寄存器返回 0.02，打字猫固件也可能返回此值。请唤醒屏幕后重读。仅确认是原厂屏幕时才安装「容量查询用屏幕固件」。':
         ' 未读取到原厂屏幕版本。若已进入升级模式，请在固件区连接屏幕升级设备；没有容量核对记录时先安装容量查询版。';
     }
     try{
@@ -125,8 +128,9 @@ $('inspect').onclick=()=>run(async()=>{
         text+='\n动画接管'+(active?'已启用':'等待 S1')+'，素材'+(state&1?'已校验':'待校验')+'，按键计数 '+total+'。';
         const revision=await app.queryIps(18);
         text+='\n屏幕修订 '+revision.toString(16).toUpperCase()+'。';
-        if(revision===screenRevision){
-          if(version?.[2]===89)text+=' 已装 4365，更新主控可直接进入 0.89 主控工作台。';
+        if(revision===screenRevision||revision===0x4365){
+          if(revision===0x4365)text+=' 安装 4366 小屏固件可让图片和 GIF 默认全屏显示。';
+          else text+=' 已启用自动状态栏。';
           const error=await app.queryIps(16),pages=await app.queryIps(17);
           text+=' 素材错误码 '+error+'，素材缓存 '+pages+' 页。';
           if(error&&assetErrors[error])text+=' '+assetErrors[error]+'。';
@@ -176,7 +180,7 @@ $('prepare').onclick=()=>run(async()=>{
   if(which===defaultFolder&&(m.screenRevision!==screenRevision||m.themeId!==undefined||
       !Number.isInteger(m.assetBytes)||m.assetBytes<=0||
       !/^[a-f0-9]{64}$/.test(m.assetSha256)||!/^[a-f0-9]{64}$/.test(m.s1Sha256)))
-    throw Error('4365 屏幕镜像缺少配套素材信息，请重新解压。');
+    throw Error('4366 屏幕镜像缺少配套素材信息，请重新解压。');
   if(which==='custom'&&!validTheme(m))
     throw Error('自定义主题缺少配套编号。请重新运行素材生成工具。');
   plan=restorePlan({...next,label,which,recovery:which.startsWith('restore-'),bootRequested:false});

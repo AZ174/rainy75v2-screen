@@ -65,7 +65,7 @@ def write(folder, image, stock, patchlist, **extra):
                   status='offline validation; device validation pending', sha256=digest(image),
                   stockSha256=digest(stock), applicationBase=0x4000,
                   iapPid=0x3078, appPid=0x3075, patches=patchlist, **extra)
-    (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+    (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
     print(filename, len(image), manifest['sha256'])
 
 
@@ -123,7 +123,7 @@ def screen(args, stock):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description='Build the default Rainy75 V2 4365 screen and matching assets.')
+    p=argparse.ArgumentParser(description='Build the default Rainy75 V2 screen and matching assets.')
     p.add_argument('--art',type=Path,required=True)
     p.add_argument('--ips-stock',type=Path,required=True)
     p.add_argument('--clang',type=Path,required=True)

@@ -26,7 +26,7 @@ function storage(){
   const data=new Map();
   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
 }
-function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,revision=0x4365,themeId=0,customThemeId=0,session=storage()}={}){
+function ui({version=[0,0,66,0],capacity=1024,series=13,stock=2,revision=0x4366,themeId=0,customThemeId=0,session=storage()}={}){
   const nodes=new Map(),calls=[];
   const get=id=>{
     if(!nodes.has(id))nodes.set(id,{value:['target','asset-profile'].includes(id)?'link-screen':'',checked:false,disabled:false,textContent:'',hidden:true});
@@ -106,8 +106,8 @@ test('screen installation uses the display transport',async()=>{
   }
 });
 
-test('the 4365 display installs and uploads its bundled default artwork',async()=>{
-  const page=ui({revision:0x4365});
+test('the 4366 display installs and uploads its bundled default artwork',async()=>{
+  const page=ui({revision:0x4366});
   await page.choose('link-screen');
   assert.match(page.message(),/校验通过/);
   assert.equal(page.get('asset-profile').value,'link-screen');
@@ -120,22 +120,31 @@ test('the 4365 display installs and uploads its bundled default artwork',async()
   await page.click('upload');
   assert.match(page.message(),/素材传输完成/);
   await page.click('inspect');
-  assert.match(page.message(),/屏幕修订 4365/);
+  assert.match(page.message(),/屏幕修订 4366/);
 });
 
 test('inspect displays device information',async()=>{
   const page=ui({version:[0,0,99,7]});await page.click('inspect');
-  assert.match(page.message(),/0\.99\.7/);assert.match(page.message(),/屏幕修订 4365/);
+  assert.match(page.message(),/0\.99\.7/);assert.match(page.message(),/屏幕修订 4366/);
 });
 
-test('0.89 with an existing 4365 screen does not require an IPS install',async()=>{
-  const page=ui({version:[0,0,89,0],capacity:null,stock:2,revision:0x4365});
+test('4365 can reuse default assets and upgrade its screen alone',async()=>{
+  const page=ui({version:[0,0,89,0],revision:0x4365});
   await page.click('inspect');
-  assert.match(page.message(),/已装 4365.*0\.89 主控工作台/);
+  assert.match(page.message(),/屏幕修订 4365.*安装 4366/);
   assert.doesNotMatch(page.message(),/已读取到原厂屏幕/);
+  await page.choose('link-screen');
+  await page.click('enter');
+  await page.click('iap');
+  await page.click('flash');
+  assert.deepEqual(page.calls.filter(c=>['boot','iap','flash','asset'].includes(c[0])),
+    [['boot','ips'],['iap','ips',0x3078],['flash','ips']]);
+  page.get('overwrite').checked=true;
+  await page.click('upload');
+  assert.match(page.message(),/素材传输完成/);
 });
 
-test('the 4365 artwork uploads to the default screen and rejects a different theme or revision',async()=>{
+test('the 4366 artwork uploads to the default screen and rejects a different theme or revision',async()=>{
   const page=ui();
   page.get('overwrite').checked=true;
   await page.click('upload');
@@ -150,7 +159,7 @@ test('the 4365 artwork uploads to the default screen and rejects a different the
   }
 });
 
-test('custom 4365 assets require the matching nonzero theme ID',async()=>{
+test('custom 4366 assets require the matching nonzero theme ID',async()=>{
   const customThemeId=0x12340000;
   const page=ui({customThemeId,themeId:customThemeId});
   await page.choose('custom');
@@ -231,16 +240,16 @@ test('all shipped firmware and artwork hashes match their manifests',async()=>{
   for(const [folder,name] of [['link-screen','rainy75v2-ips-cat.bin'],['probe-screen','rainy75v2-ips-probe.bin'],['restore-screen','rainy75v2-ips-restore.bin']]){
     const {manifest,plan}=await image(folder,name);assert.equal(plan.target,'ips');
     if(folder==='link-screen'){
-      assert.equal(manifest.screenRevision,0x4365);
+      assert.equal(manifest.screenRevision,0x4366);
       for(const [name,hash] of [['CAT.BIN',manifest.assetSha256],['S1.GIF',manifest.s1Sha256]])
         assert.equal(await protocol.sha256(await readFile(new URL('images/link-screen/'+name,root))),hash);
     }
   }
 });
 
-test('4365 places Chinese menu code after the factory image',async()=>{
+test('4366 places Chinese menu code after the factory image',async()=>{
   const {bytes,manifest}=await image('link-screen','rainy75v2-ips-cat.bin');
-  assert.equal(manifest.screenRevision,0x4365);
+  assert.equal(manifest.screenRevision,0x4366);
   const factory=await readFile(new URL('factory/ips-0.02.bin',root));
   const menu=manifest.menuCodeStart-0x08000000-manifest.applicationBase;
   const code=manifest.codeStart-0x08000000-manifest.applicationBase;
@@ -253,7 +262,7 @@ test('4365 places Chinese menu code after the factory image',async()=>{
   }
 });
 
-test('screen flash simulation writes and verifies every byte of the actual 4365 image',async()=>{
+test('screen flash simulation writes and verifies every byte of the actual 4366 image',async()=>{
   const {bytes,plan}=await image('link-screen','rainy75v2-ips-cat.bin');plan.hardwareChecked=true;
   const writes=[],verify=[],events=[];
   const io={device:device(),exchange:async packet=>{

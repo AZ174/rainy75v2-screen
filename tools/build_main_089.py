@@ -8,6 +8,7 @@ from assets import ROOT
 from build import checked, digest, elf, far_call
 from build_cat import assemble
 from cat_compiler import compile_and_link
+from cat_assets import SCREEN_REVISION
 
 STOCK_SHA = '15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05'
 STOCK_SIZE = 307628
@@ -81,7 +82,7 @@ ASSERT(. <= {LIMIT:#x}, "Patch exceeds the main application")
         'bytes': len(image),
         'sha256': digest(image),
         'stockSha256': STOCK_SHA,
-        'screenRevision': 0x4365,
+        'screenRevision': SCREEN_REVISION,
         'patches': patched,
     }
     (out / 'rainy75v2-main-089-link.bin').write_bytes(image)

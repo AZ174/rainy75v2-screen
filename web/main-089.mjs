@@ -7,7 +7,7 @@ const STOCK_BYTES=307628, PADDED_BYTES=Math.ceil(STOCK_BYTES/512)*512;
 const STOCK_SHA='15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05';
 const connectionImage={
   dir:'main-089-link',file:'rainy75v2-main-089-link.bin',
-  format:'rainy75v2-main/089-link-v1',revision:0x4365,bytes:0x4b800,
+  format:'rainy75v2-main/089-link-v1',revision:0x4366,bytes:0x4b800,
 };
 const verified=new WeakMap();
 async function planFor(kind,bytes){
@@ -125,7 +125,7 @@ function page(){
         note(stage+' '+Math.round(fraction*100)+'%');
       }});
       entered=false;$('confirm').checked=false;
-      note('主控镜像已写入并读回校验。请等待键盘重新连接。'+(plan.kind==='link'?'唤醒 4365 小屏后用 Fn＋→ 检查菜单。':'已恢复原厂 0.89，配套菜单快捷键将停用。'));
+      note('主控镜像已写入并读回校验。请等待键盘重新连接。'+(plan.kind==='link'?'唤醒小屏后用 Fn＋→ 检查菜单。':'已恢复原厂 0.89，配套菜单快捷键将停用。'));
     }catch(e){
       throw Error(e.message+'。保持连接，若设备仍在升级模式，可选择原厂 0.89 恢复。');
     }finally{await io.close().catch(()=>{});}
