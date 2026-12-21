@@ -14,6 +14,12 @@ Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday
 
 ## 4367 自动安装
 
+
+
+https://github.com/user-attachments/assets/e0a2cda4-0c22-4b95-818d-e9a439e33dc9
+
+
+
 本版搭配 **4367 屏幕和 0.89 连接菜单版主控**。自动安装会检查芯片容量，在需要时先刷容量查询兼容版。已通过离线模拟，完整自动流程仍待实机验证。
 
 - **原厂屏幕**可直接选择 4367。只需保留原厂界面并增加芯片查询时，才单独选择「容量查询兼容版」。
