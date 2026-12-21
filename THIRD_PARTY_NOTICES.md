@@ -2,7 +2,7 @@
 
 ## 程序源码
 
-本仓库 Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday/rainy75v2-bongocat-screen)，上游固件项目为 [rainy75v2-tft](https://github.com/xixiaotiam1219-lab/rainy75v2-tft)。固件补丁源码、构建工具、网页工作台及说明文档沿用根目录 [LICENSE](LICENSE) 中的 MIT 许可，保留原作者署名。
+本仓库 Fork from [Toooooooday/rainy75v2-bongocat-screen](https://github.com/Toooooooday/rainy75v2-bongocat-screen)。固件补丁源码、构建工具、网页工作台及说明文档沿用根目录 [LICENSE](LICENSE) 中的 MIT 许可，保留原作者署名。
 
 ## 原厂固件
 
