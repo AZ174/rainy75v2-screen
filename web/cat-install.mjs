@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-import {AppClient,FlashClient} from './hid.mjs';
+import {AppClient,FlashClient,ScreenLink} from './hid.mjs';
 import {crc16,sha256,sum16,validateBuild,validateGif} from './protocol.mjs';
 
 const $=id=>document.getElementById(id);
-const screenRevision=0x4366;
+const screenRevision=0x4367;
 const defaultFolder='link-screen';
 const files={
-  [defaultFolder]:[defaultFolder,'rainy75v2-ips-cat.bin','打字猫雨青中文屏幕 4366（自动状态栏）'],
+  [defaultFolder]:[defaultFolder,'rainy75v2-ips-cat.bin','打字猫雨青中文屏幕 4367（WOBHub 兼容测试版）'],
   custom:['custom','rainy75v2-ips-cat.bin','自定义素材屏幕'],
-  probe:['probe-screen','rainy75v2-ips-probe.bin','容量查询用屏幕固件'],
+  probe:['probe-screen','rainy75v2-ips-probe.bin','容量查询兼容版'],
   'restore-screen':['restore-screen','rainy75v2-ips-restore.bin','原厂屏幕'],
 };
 let plan=null,flash=null,operation=false;
@@ -28,14 +28,18 @@ function restorePlan(next){
 }
 function clearSavedPlan(){try{sessionStorage.removeItem(resumeKey);}catch{}}
 const update=()=>{
-  $('prepare').disabled=operation;
-  $('inspect').disabled=operation;
+  $('auto').hidden=$('target').value!==defaultFolder||operation;
+  $('auto').disabled=operation||!!flash;
+  $('confirm').disabled=operation;
+  $('prepare').disabled=operation||!!flash;
+  $('inspect').disabled=operation||!!flash;
+  $('check-stock').disabled=operation||!!flash;
   $('target').disabled=operation||!!flash;
   $('enter').disabled=operation||!plan||!!flash;
   $('iap').disabled=operation||!plan||!!flash;
   $('exit-iap').disabled=operation||!!flash;
   $('flash').disabled=operation||!flash;
-  $('upload').disabled=operation;
+  $('upload').disabled=operation||!!flash;
 };
 function say(text){$('result').textContent=text;}
 async function run(fn){
@@ -95,14 +99,47 @@ async function readThemeId(app){
 
 async function selectedTheme(app,m){
   const revision=await app.queryIps(18);
-  // Both screens use identical default assets. Custom builds still require
+  // These screens use identical default assets. Custom builds still require
   // their own revision and theme identifier.
-  const compatibleDefault=revision===0x4365 && m.themeId===undefined;
+  const compatibleDefault=[0x4365,0x4366].includes(revision) && m.themeId===undefined;
   if((revision!==screenRevision&&!compatibleDefault)||m.screenRevision!==screenRevision)
-    throw Error('请先安装配套的 4366 屏幕固件。');
+    throw Error('请先安装配套的 4367 屏幕固件。');
   const id=await readThemeId(app);
   if(id!==(m.themeId??0))
     throw Error('屏幕固件与所选素材不配套。请先安装对应的默认或自定义屏幕固件。');
+}
+
+// Stay on the native read path. In particular do not pause the cat, so
+// this exercises the same routing as WOBHub on an active S1.
+$('check-stock').onclick=()=>run(async()=>{
+  const app=await AppClient.connect();
+  let stage='原厂槽位列表';
+  try{
+    say('正在读取原厂屏幕信息，不会修改素材…');
+    const files=await app.listFiles({diagnostic:true});
+    stage='原厂查询';
+    try{await app.stock(0);}
+    catch(error){if(error.status!==7)throw error;} // No current file is valid.
+    const slots=files.filter(f=>/^S[1-4]\.(GIF|BIN)$/i.test(f.name)).map(f=>f.name);
+    say('原厂查询和文件列表读取通过。已用槽位文件 '+(slots.join('、')||'无')+
+      '。未测试写入。请关闭工作台，再打开 WOBHub 测试空闲槽位。');
+  }catch(error){
+    say(stage+'失败。'+error.message+'。请关闭其他驱动，用数据线重新连接后重试。');
+  }finally{await app.close().catch(()=>{});}
+});
+
+async function screenKind(app){
+  try{
+    const id=await app.queryIps(13);
+    if(id===0x4341)return 'cat';
+    if(id===0)return 'capacity';
+  }catch(error){
+    // Original L6 reports RANGE for field 13 and 0x5536 for field 0.
+    // Never infer L6 from a timeout or from the 0.02 version alone.
+    if(error.status===5&&await app.queryIps(0)===0x5536)return 'legacy';
+    throw error;
+  }
+  return 'unknown';
 }
 
 $('inspect').onclick=()=>run(async()=>{
@@ -110,30 +147,37 @@ $('inspect').onclick=()=>run(async()=>{
   try{
     const version=await baseline(app.io).catch(()=>null);
     let text=version?'设备报告的主控版本 0.'+version[2]+(version[3]?'.'+version[3]:'')+'。':'未读取到主控版本。';
+    let readable=false;
     try{
       const size=await app.queryIps(14),series=await app.queryIps(15);
+      readable=true;
       text+='\n屏幕 '+size+' KiB，系列 '+series+'。';
       if(size!==1024||series!==13)text+=' 此屏幕不能刷打字猫版。';
     }catch{
       text+='\n当前屏幕固件没有返回容量。';
       const stock=await stockScreenVersion(app.io).catch(()=>null);
-      text+=stock===2?' 版本寄存器返回 0.02，打字猫固件也可能返回此值。请唤醒屏幕后重读。仅确认是原厂屏幕时才安装「容量查询用屏幕固件」。':
-        ' 未读取到原厂屏幕版本。若已进入升级模式，请在固件区连接屏幕升级设备；没有容量核对记录时先安装容量查询版。';
+      text+=stock===2?' 版本寄存器返回 0.02，打字猫固件也可能返回此值。请唤醒屏幕后重读。确认原厂 0.02 后可直接使用「自动安装 4367」。':
+        ' 未确认屏幕版本。请检查 USB 连接并唤醒小屏。已进入升级模式时请展开「手动安装与恢复」。';
     }
     try{
-      if(await app.queryIps(13)===0x4341){
+      const kind=readable?await screenKind(app):'unknown';
+      if(kind==='legacy')text+='\n检测到旧版 L6。要保留原厂画面并测试官网，请只刷「容量查询兼容版」。';
+      if(kind==='capacity')text+='\n已装容量查询兼容版。请点「原厂通信自检（只读）」，关闭工作台后重新连接官网。';
+      if(kind==='cat'){
         const state=await app.queryIps(9);
         const active=await app.queryIps(7);
         const total=await app.queryIps(10);
         text+='\n动画接管'+(active?'已启用':'等待 S1')+'，素材'+(state&1?'已校验':'待校验')+'，按键计数 '+total+'。';
         const revision=await app.queryIps(18);
         text+='\n屏幕修订 '+revision.toString(16).toUpperCase()+'。';
-        if(revision===screenRevision||revision===0x4365){
-          if(revision===0x4365)text+=' 安装 4366 小屏固件可让图片和 GIF 默认全屏显示。';
-          else text+=' 已启用自动状态栏。';
+        if([0x4365,0x4366,screenRevision].includes(revision)){
+          if(revision!==screenRevision)text+=' 安装 4367 可测试官网屏幕设置，无需重刷容量查询版。';
+          else text+=' 已安装 WOBHub 兼容测试版，保留自动状态栏。';
           const error=await app.queryIps(16),pages=await app.queryIps(17);
           text+=' 素材错误码 '+error+'，素材缓存 '+pages+' 页。';
           if(error&&assetErrors[error])text+=' '+assetErrors[error]+'。';
+          const free=await app.queryIps(31).catch(()=>0xffff);
+          if(free!==0xffff)text+='\n素材存储剩余 '+free*4+' KiB。';
           const caps=await app.queryIps(27),mode=await app.queryIps(33);
           text+='\nCAPS '+(caps===2?'ON':caps===1?'OFF':'--')+'。';
           text+=' 键盘模式 '+(mode===1?'WIN':mode===2?'Mac':'等待配套主控')+'。';
@@ -164,12 +208,11 @@ $('inspect').onclick=()=>run(async()=>{
 $('target').onchange=()=>{
   plan=null;$('confirm').checked=false;
   const target=$('target').value;
+  $('manual').open=target!==defaultFolder;
   if(target===defaultFolder||target==='custom')$('asset-profile').value=target;
   update();
 };
-$('prepare').onclick=()=>run(async()=>{
-  plan=null;
-  const which=$('target').value;
+async function loadPlan(which){
   if(!Object.hasOwn(files,which))throw Error('仅刷屏幕版不允许写入或恢复键盘主控。');
   const [folder,file,label]=files[which];
   const [bin,m]=await Promise.all([bytes(folder+'/'+file),manifest(folder)]);
@@ -180,14 +223,144 @@ $('prepare').onclick=()=>run(async()=>{
   if(which===defaultFolder&&(m.screenRevision!==screenRevision||m.themeId!==undefined||
       !Number.isInteger(m.assetBytes)||m.assetBytes<=0||
       !/^[a-f0-9]{64}$/.test(m.assetSha256)||!/^[a-f0-9]{64}$/.test(m.s1Sha256)))
-    throw Error('4366 屏幕镜像缺少配套素材信息，请重新解压。');
+    throw Error('4367 屏幕镜像缺少配套素材信息，请重新解压。');
   if(which==='custom'&&!validTheme(m))
     throw Error('自定义主题缺少配套编号。请重新运行素材生成工具。');
-  plan=restorePlan({...next,label,which,recovery:which.startsWith('restore-'),bootRequested:false});
+  if(which==='probe'&&(m.protocol!=='CAT-capacity'||m.stockVersion!=='0x0002'||
+      next.sha256!=='512a29905ef26364a920f043437306fa71d1a047a5f99574b49a4c889121f61d'))
+    throw Error('容量查询镜像版本不符，请使用完整的 4367 安装包。');
+  return {...next,label,which,bootRequested:false};
+}
+
+$('prepare').onclick=()=>run(async()=>{
+  plan=null;
+  plan=restorePlan(await loadPlan($('target').value));
   $('confirm').checked=false;
-  say('校验通过。'+label+'，'+bin.length+' 字节。'+
+  say('校验通过。'+plan.label+'，'+plan.bytes.length+' 字节。'+
     (plan.bootRequested?' 已恢复本次屏幕容量核对记录，可直接连接升级设备。':
     '正常状态请进入升级模式；已经在升级模式可直接连接屏幕升级设备。'));
+});
+
+// Keep the attempt local to this tab and never infer capacity from a saved
+// manual plan. Every transition is driven by a verified write or a live read.
+function authorizeMode(next){
+  const name=next?'屏幕升级设备 0x3078':'正常键盘 0x3075';
+  const grant=$('grant'),cancel=$('cancel-auto');
+  say('等待授权。请连接'+name+'，选好后将自动继续。请勿更换键盘。');
+  grant.textContent='连接'+name+'并继续';
+  grant.hidden=cancel.hidden=false;
+  grant.disabled=cancel.disabled=false;
+  let timer;
+  return new Promise((resolve,reject)=>{
+    cancel.onclick=()=>reject(Error('已停止等待授权。'));
+    timer=setTimeout(cancel.onclick,120000);
+    grant.onclick=()=>{
+      clearTimeout(timer);
+      grant.disabled=cancel.disabled=true;
+      (next?FlashClient.connect(next):AppClient.connect()).then(resolve,reject);
+    };
+  }).finally(()=>{
+    clearTimeout(timer);
+    grant.onclick=cancel.onclick=null;
+    grant.hidden=cancel.hidden=true;
+  });
+}
+
+async function afterRestart(next){
+  say('等待'+(next?'屏幕升级设备 0x3078':'键盘 0x3075')+'重新连接…');
+  const client=await ScreenLink.reconnect(next)??await authorizeMode(next);
+  try{
+    await ScreenLink.assertOnly(client);
+    return client;
+  }catch(error){
+    await client.io.close().catch(()=>{});
+    throw error;
+  }
+}
+
+async function readChip(app,allowProbe){
+  const read=async field=>{
+    try{return await app.queryIps(field);}
+    catch(error){
+      // A failed HID exchange, malformed ACK or explicit refusal is NOT
+      // evidence of stock firmware. Only a responsive but silent IPS qualifies.
+      if(error.cause?.code==='IPS_NO_REPLY')return null;
+      throw error;
+    }
+  };
+  const size=await read(14);
+  if(size===null&&allowProbe){
+    say('未收到容量数据，正在复核原厂版本和屏幕通信…');
+    if(await stockScreenVersion(app.io)!==2)throw Error('无法确认原厂屏幕 0.02，未进入升级模式。');
+    // Verify that native file commands actually reach the panel. Use two
+    // different subcommands to exclude a cached response left by the driver.
+    for(const sub of [10,0]){
+      try{await app.stock(sub);}
+      catch(error){if(error.status!==7)throw error;}
+    }
+    if(await read(15)===null&&await stockScreenVersion(app.io)===2)return false;
+    throw Error('仅收到部分芯片信息，请唤醒屏幕后重试。');
+  }
+  if(size===null)throw Error('查询版重启后未返回容量。请唤醒屏幕，再点自动安装。');
+  const series=await read(15);
+  if(size!==1024||series!==13)
+    throw Error('芯片信息不符或不完整。需要 1024 KiB、系列 13，已停止安装 4367。');
+  return true;
+}
+
+$('auto').onclick=()=>run(async()=>{
+  if($('target').value!==defaultFolder||flash)throw Error('自动安装仅支持默认 4367 屏幕。');
+  if(!$('confirm').checked)throw Error('请先核对原装屏幕并勾选确认。');
+  plan=null;
+  clearSavedPlan();
+  $('progress').value=0;
+  let app=null,inBoot=false,writing=false,probeDone=false;
+  try{
+    // Start the chooser directly from the click. Load and check both images
+    // before any boot request on the factory path.
+    app=await AppClient.connect();
+    await ScreenLink.assertOnly(app);
+    say('正在校验 4367 固件并读取芯片信息，请保持 USB 连接…');
+    const target=await loadPlan(defaultFolder);
+    const direct=await readChip(app,true);
+    async function writeScreen(next,title){
+      await ScreenLink.assertOnly(app);
+      say(title+' · 正在进入升级模式…');
+      await app.enterIap('ips');
+      app=null;
+      inBoot=true;
+      const client=await afterRestart(next);
+      try{
+        writing=true;
+        await client.flash((stage,amount)=>{
+          $('progress').value=amount;
+          say(title+' · '+stage+' '+Math.floor(amount*100)+'% · 请勿断开 USB');
+        });
+        writing=inBoot=false;
+      }finally{await client.io.close().catch(()=>{});}
+    }
+    if(!direct){
+      const probe=await loadPlan('probe');
+      await writeScreen(probe,'1/2 · 容量查询兼容版');
+      probeDone=true;
+      app=await afterRestart(null);
+      say('查询版已校验，正在读取芯片容量和系列号…');
+      if(await screenKind(app)!=='capacity')throw Error('未识别到刚安装的容量查询兼容版。');
+      await readChip(app,false);
+    }
+    target.hardwareChecked=true;
+    await writeScreen(target,(direct?'1/1':'2/2')+' · 4367 屏幕');
+    say('4367 已写入并逐字节校验通过。'+(direct?'已跳过容量查询版。':'已自动完成容量查询。')+
+      '等待重启。首次使用打字猫请在下方上传默认素材，已有配套素材可直接使用。');
+  }catch(error){
+    const hint=writing?'请保留 USB 连接，使用「手动安装与恢复」检查升级状态，写入未完成时请恢复原厂屏幕。':
+      inBoot?'本轮尚未擦写，可在「手动安装与恢复」中退出升级模式后重试。':
+      probeDone?'查询版已写入，未继续刷写 4367。':'';
+    say('自动安装已停止。'+error.message+hint);
+  }finally{
+    if(app)await app.close().catch(()=>{});
+    $('confirm').checked=false;
+  }
 });
 
 $('enter').onclick=()=>run(async()=>{
@@ -198,7 +371,11 @@ $('enter').onclick=()=>run(async()=>{
     if(plan.target!=='ips')throw Error('仅刷屏幕版不允许写入键盘主控。');
     if(plan.which==='probe'){
       const capacity=await app.queryIps(14).catch(()=>null);
-      if(capacity)throw Error('屏幕已能报告容量，请选择打字猫屏幕并核对结果。');
+      if(capacity!==null){
+        const kind=await screenKind(app);
+        if(kind==='capacity')throw Error('已装容量查询兼容版，无需重刷。');
+        if(kind!=='legacy')throw Error('屏幕已能报告容量，不能用查询版覆盖打字猫或未知固件。');
+      }
       if(await stockScreenVersion(app.io).catch(()=>null)!==2)
         throw Error('未读取到原厂屏幕 0.02，不能安装容量查询版。');
     }
@@ -213,7 +390,6 @@ $('enter').onclick=()=>run(async()=>{
     clearSavedPlan();
     savePlan();
     await app.enterIap(plan.target);
-    plan.bootRequested=true;
     say('已请求进入'+plan.label+'的升级模式。设备重新识别后，选择升级设备。');
   }finally{await app.close().catch(()=>{});}
 });
@@ -221,7 +397,7 @@ $('enter').onclick=()=>run(async()=>{
 $('iap').onclick=()=>run(async()=>{
   if(!plan||!$('confirm').checked)throw Error('请先核对固件并勾选确认。');
   if(plan.variant&&!plan.hardwareChecked)
-    throw Error('当前没有本次屏幕容量核对记录，尚未擦除。若屏幕已在升级模式，请先选择「容量查询用屏幕固件」，校验、勾选后直接连接 PID 0x3078 并烧录；重启后读取容量，再安装打字猫屏幕。');
+    throw Error('当前没有本次屏幕容量核对记录，尚未擦除。若屏幕已在升级模式，请先选择「容量查询兼容版」，校验、勾选后直接连接 PID 0x3078 并烧录；重启后读取容量，再安装打字猫屏幕。');
   flash=await FlashClient.connect(plan);
   say('已选中'+plan.label+'的升级设备。请保持 USB 连接，准备好后点烧录。');
 });
@@ -244,7 +420,9 @@ $('flash').onclick=()=>run(async()=>{
       $('progress').value=amount;
       say(plan.label+' · '+stage+' '+Math.floor(amount*100)+'%');
     });
-    say(plan.label+'写入和逐字节校验通过。等待设备重启，然后继续下一步。');
+    say(plan.label+'写入和逐字节校验通过。'+(plan.which==='probe'?
+      '重启后先读取设备，再做原厂通信自检。仅使用官网可在此停止，关闭工作台并重新连接键盘。':
+      '等待设备重启，然后继续下一步。'));
     plan=null;$('confirm').checked=false;
     clearSavedPlan();
   }finally{await client.io.close().catch(()=>{});}

@@ -1204,6 +1204,9 @@ static void cat_scene(u16 *frame,u32 now,int pose,int quick,int shake,unsigned h
     }
 }
 
+/* Factory 0.02 sets this byte after opening TMP.IMG and clears it on
+ * END/ABORT. It is independent of the workbench's explicit CAT pause. */
+#define STOCK_UPLOADING R8(0x20000c10u)
 #define STOCK_GIF_SLOT R8(0x2003edb2u)
 #define STOCK_TRANSITION R8(0x2003edb3u)
 #define STOCK_PENDING_SLOT R8(0x2003edb7u)
@@ -1546,14 +1549,14 @@ static MENU_CODE unsigned restore_content(u32 cat_object)
 
 void rainy_hook_gui(void)
 {
-    if (!ui.menu_active && !ui.menu_buffer && !surface_matches())
+    if (STOCK_UPLOADING || (!ui.menu_active && !ui.menu_buffer && !surface_matches()))
         ((void(*)(void))0x0802dca9u)();
 }
 
 void rainy_hook_image(void)
 {
     receive_reports();
-    if (LCD_BUSY) return;
+    if (LCD_BUSY || STOCK_UPLOADING) return;
     const u32 now=clock_ms();
     menu_service(now);
     const u32 obj=ui.suspended ? 0 : current_cat_object();
@@ -1739,11 +1742,43 @@ static MENU_CODE u16 free_sectors(void)
     return (u16)(clusters*size);
 }
 
+/* WOBHub has no CAT pause/resume handshake. BEGIN may destroy the GIF
+ * surface and SLOT_DEL may switch slots synchronously. Drop our references
+ * before dispatch; the next frame re-identifies S1 even after a failed BEGIN.
+ * Only the stock handler owns the file transaction and its ACK. */
+static MENU_CODE int release_for_stock(u8 sub)
+{
+    if (LCD_BUSY) {
+        const u32 start=clock_ms();
+        while (LCD_BUSY) {
+            if (clock_ms()-start>=250u) {
+                const u8 busy[]={0xbe,0x1a,8,sub,3,0,0,0xed};
+                ((void(*)(const u8 *,unsigned))0x0805b607u)(busy,sizeof busy);
+                return 0;
+            }
+        }
+    }
+    ui.active=0;
+    ui.object=0;
+    ui.surface=0;
+    ui.next_open=0;
+    ui.menu_active=0;
+    if (ui.menu_buffer) CAT_FILE_FREE(ui.menu_buffer);
+    ui.menu_buffer=0;
+    ui.menu_status=0;
+    ui.bar_ready=0;
+    ui.bar_y=0;
+    bar_release();
+    unload_assets();
+    return 1;
+}
+
 void rainy_hook_ips(const u8 *p,u16 n)
 {
     if(!p || n<4) return;
     if(p[3]!=13) {
-        if(ui.active&&p[3]!=10&&p[3]!=11){ack(FORMAT,0);return;}
+        if (((p[3]==1 && n==28) || (p[3]==12 && n==11)) && valid(p,n) &&
+            !release_for_stock(p[3])) return;
         ((void(*)(const u8*,u16))0x080596adu)(p,n);
         return;
     }

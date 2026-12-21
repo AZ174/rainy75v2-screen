@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {VID,APP_PID,ACK_READ,parseAck,command,frame,TARGETS} from './protocol.mjs';
 export const wait=ms=>new Promise(r=>setTimeout(r,ms));
-function abortIfRequested(signal){if(signal?.aborted){const error=new Error('显示传输已取消');error.name='AbortError';throw error;}}
 export function reportLength(reports,length){return reports?.some(r=>r.reportId===0&&r.items.reduce((n,i)=>n+i.reportSize*i.reportCount,0)/8===length);}
 export function validDevice(device,pid,length){return device?.vendorId===VID&&device.productId===pid&&device.collections?.some(c=>c.usagePage===0xff60&&c.usage===0x61&&reportLength(c.outputReports,length)&&reportLength(c.inputReports,length));}
 export class HidIO{
@@ -12,17 +11,15 @@ export class HidIO{
   if(!d.opened)await d.open();return new HidIO(d,length);
  }
  async send(bytes){if(bytes.length>this.length)throw Error('Report too large');const p=new Uint8Array(this.length);p.set(bytes);await this.device.sendReport(0,p);}
- async exchange(bytes,match,timeout=2500,minLength=this.length,{signal}={}){
-  if(this.pending)throw Error('Another exchange is pending');this.pending=true;let handler,timer,onAbort,sending;
+ async exchange(bytes,match,timeout=2500,minLength=this.length){
+  if(this.pending)throw Error('Another exchange is pending');this.pending=true;let handler,timer,sending;
   try{
-   abortIfRequested(signal);
    const reply=new Promise((resolve,reject)=>{
     handler=e=>{if(e.reportId!==0||e.data.byteLength<minLength||e.data.byteLength>this.length)return;const p=new Uint8Array(e.data.buffer,e.data.byteOffset,e.data.byteLength);if(match(p))resolve(new Uint8Array(p));};
     this.device.addEventListener('inputreport',handler);timer=setTimeout(()=>reject(Error('设备应答超时')),timeout);
-    if(signal){onAbort=()=>{try{abortIfRequested(signal);}catch(e){reject(e);}};signal.addEventListener('abort',onAbort,{once:true});}
    });
    sending=this.send(bytes);const [,result]=await Promise.all([sending,reply]);return result;
-  }finally{clearTimeout(timer);if(onAbort)signal.removeEventListener('abort',onAbort);if(handler)this.device.removeEventListener('inputreport',handler);if(sending)await sending.catch(()=>{});this.pending=false;}
+  }finally{clearTimeout(timer);if(handler)this.device.removeEventListener('inputreport',handler);if(sending)await sending.catch(()=>{});this.pending=false;}
  }
  async close(){if(this.device.opened)await this.device.close();}
 }
@@ -30,29 +27,58 @@ export class AppClient{
  constructor(io,{pause=wait,now=Date.now}={}){this.io=io;this.pause=pause;this.now=now;this.seq=Date.now()&65535;}
  static async connect(){return new AppClient(await HidIO.choose(APP_PID,256));}
  async close(){await this.io.close();}
- async ack({signal}={}){return parseAck(await this.io.exchange(ACK_READ,p=>p[0]===0xbe&&p[1]===0xe4&&p[3]===0x84,2500,undefined,{signal}));}
- async sendAwait(packet,accept,timeout=8000,pollMs=15,{signal,retryMs=0}={}){
-  abortIfRequested(signal);
-  await this.io.send(packet);const start=this.now();let last,lastSent=start;
-  while(this.now()-start<timeout){abortIfRequested(signal);last=await this.ack({signal});abortIfRequested(signal);if(accept(last))return last;if(retryMs&&this.now()-lastSent>=retryMs){await this.io.send(packet);lastSent=this.now();}await this.pause(pollMs);}
-  throw Error('指令应答超时：'+JSON.stringify(last));
+ async ack({strict=false}={}){
+  const packet=await this.io.exchange(ACK_READ,p=>p[0]===0xbe&&p[1]===0xe4&&p[3]===0x84,2500);
+  if(strict&&packet.subarray(14).some(v=>v!==0))throw Error('原厂应答尾部含非零数据');
+  return parseAck(packet);
  }
- async request(op,id=0,payload=[],test=a=>a.status===1&&a.value===id,{pollMs=15,signal,retryMs=0}={}){
-  if(!Number.isInteger(pollMs)||pollMs<2||pollMs>100)throw Error('无效查询间隔');
-  if(retryMs&&(![22,23,26,29].includes(op)||!Number.isInteger(retryMs)||retryMs<100||retryMs>1000))throw Error('仅允许显示查询或幂等界面设置重试');
-  const pending={op,id,startedAt:Date.now()};this.currentRequest=pending;let outcome='done';
-  return this.sendAwait(command(op,id,payload),a=>{
-   if(a.sub!==13)return false;if(test(a))return true;
-   if(a.value===id&&a.status>=2&&a.status<=7)throw Object.assign(Error('设备拒绝指令，状态 '+a.status),{status:a.status});return false;
-  },8000,pollMs,{signal,retryMs}).catch(e=>{outcome=e.name==='AbortError'?'cancelled':'error';if(e.name==='AbortError')throw e;throw Object.assign(new Error('OP'+op+' / ID'+id+'：'+e.message),{status:e.status,cause:e});}).finally(()=>{const elapsedMs=Date.now()-pending.startedAt;if(elapsedMs>=200)this.lastSlowRequest={...pending,elapsedMs,outcome};if(this.currentRequest===pending)this.currentRequest=null;});
+ async sendAwait(packet,accept){
+  await this.io.send(packet);
+  const start=this.now();
+  let last;
+  while(this.now()-start<8000){
+   last=await this.ack();
+   if(accept(last))return last;
+   await this.pause(15);
+  }
+  const error=Error('指令应答超时：'+JSON.stringify(last));
+  if(packet[3]===13&&last&&(last.status===255||last.sub!==13))error.code='IPS_NO_REPLY';
+  throw error;
  }
- async queryIps(f){return (await this.request(11,f,[],a=>a.status===0xb0+f)).value;}
- async listFiles(){
-  const word=async(sub,offset=0)=>{
+ async request(op,id,test=a=>a.status===1&&a.value===id){
+  try{
+   return await this.sendAwait(command(op,id),a=>{
+    if(a.sub!==13)return false;
+    if(test(a))return true;
+    if(a.value===id&&a.status>=2&&a.status<=7)
+     throw Object.assign(Error('设备拒绝指令，状态 '+a.status),{status:a.status});
+    return false;
+   });
+  }catch(cause){
+   throw Object.assign(Error('OP'+op+' / ID'+id+'：'+cause.message),{status:cause.status,cause});
+  }
+ }
+ async queryIps(f){return (await this.request(11,f,a=>a.status===0xb0+f)).value;}
+ async listFiles({diagnostic=false}={}){
+  // WOBHub reads the cached ACK and alternates INFO/LIST if the next
+  // response would otherwise be indistinguishable from the previous one.
+  const read=async(sub,offset=0,fence=false)=>{
    await this.io.send(frame(sub,offset));await this.pause(40);
    const start=this.now();
-   while(this.now()-start<4000){const a=await this.ack();if(a.sub===sub&&a.status!==255){if(a.status!==0)throw Object.assign(Error('素材列表读取失败，状态 '+a.status),{status:a.status});return a.value;}await this.pause(20);}
+   while(this.now()-start<(diagnostic?3000:4000)){
+    const a=await this.ack({strict:diagnostic});
+    if(a.sub===sub&&a.status!==255){
+     if(diagnostic&&a.status===7&&(sub===10||fence))return 0;
+     if(a.status!==0)throw Object.assign(Error('素材列表读取失败，状态 '+a.status),{status:a.status});
+     return a.value;
+    }
+    await this.pause(20);
+   }
    throw Error('素材列表读取超时，请退出其他驱动和后台后重新连接');
+  };
+  const word=async(sub,offset=0)=>{
+   if(diagnostic&&(await this.ack({strict:true})).sub===sub)await read(sub===10?11:10,0,true);
+   return read(sub,offset);
   };
   const header=await word(10),length=header&255,count=header>>>8,bytes=[];
   for(let at=0;at<length;at+=2){const v=await word(11,at);bytes.push(v&255);if(at+1<length)bytes.push(v>>>8);}
@@ -62,17 +88,15 @@ export class AppClient{
   return rows;
  }
  async control(op){const id=++this.seq&65535;for(let i=0;;i++)try{return await this.request(op,id);}catch(e){if(e.status!==2||i>=30)throw e;await this.pause(50);}}
- async stock(sub,a=0,b=0,c=0,payload=[],{pollMs=15}={}){
+ async stock(sub,a=0,b=0,c=0,payload=[]){
   return this.sendAwait(frame(sub,a,b,c,payload),ack=>{
    if(ack.sub!==sub||ack.status===255)return false;if(sub===2&&ack.value!==(a|b<<8))return false;
    if(ack.status!==0&&!(sub===1&&ack.status===6)){
-    const error=Object.assign(Error(ack.status===4?'素材存储空间不足（状态 4）':'素材指令返回状态 '+ack.status),{status:ack.status,assetCommand:sub});
-    // The native begin-upload space error includes available KiB.
-    if(sub===1&&ack.status===4)error.freeBytes=ack.value*1024;
-    throw error;
+    const message=ack.status===4?'素材存储空间不足，剩余 '+ack.value+' KiB':'素材指令返回状态 '+ack.status;
+    throw Object.assign(Error(message),{status:ack.status});
    }
    return true;
-  },8000,pollMs);
+  });
  }
  async enterIap(target){const t=TARGETS[target];if(!t)throw Error('Unknown target');await this.io.send(new Uint8Array(t.boot));await this.close().catch(()=>{});}
 }
@@ -121,5 +145,35 @@ export class FlashClient{
   if(this.plan.target!=='ips'||pid!==TARGETS.ips.pid||base!==TARGETS.ips.base)throw Error('仅刷屏幕版目标错误，未擦除');
   if(this.plan.variant&&!this.plan.hardwareChecked)throw Error('请先读取并核对屏幕芯片信息，未擦除');
   await flashWch(this.io,this.plan,{pause:this.pause,progress});
+ }
+}
+
+// Only follow a mode change when the old interface has disappeared and
+// exactly one supported Rainy75 V2 is visible to this origin.
+export class ScreenLink{
+ static async devices(){
+  if(!globalThis.navigator?.hid?.getDevices)throw Error('自动安装需要支持 WebHID 的桌面 Chrome 或 Edge。');
+  return (await navigator.hid.getDevices()).filter(d=>validDevice(d,APP_PID,256)||validDevice(d,TARGETS.ips.pid,64));
+ }
+ static async assertOnly(client){
+  const devices=await this.devices();
+  if(devices.length!==1||devices[0]!==client.io.device)
+   throw Error('无法确认是同一把键盘。请只连接一把 Rainy75 V2，并检查是否已有屏幕处于升级模式。');
+ }
+ static async reconnect(plan,{pause=wait,attempts=24}={}){
+  if(plan&&(plan.target!=='ips'||plan.pid!==TARGETS.ips.pid))throw Error('自动安装仅允许屏幕升级设备。');
+  const [pid,length]=plan?[TARGETS.ips.pid,64]:[APP_PID,256];
+  for(let i=0;i<attempts;i++){
+   await pause(250);
+   const devices=await this.devices();
+   if(devices.length>1)throw Error('检测到多个设备，已停止自动连接。请仅连接一把键盘。');
+   const d=devices[0];
+   if(!validDevice(d,pid,length))continue;
+   if(d.opened)throw Error('设备正被使用，请先关闭其他键盘工具。');
+   try{await d.open();}catch{continue;}
+   const io=new HidIO(d,length);
+   return plan?new FlashClient(io,plan):new AppClient(io);
+  }
+  return null; // No grant yet. Only a fresh click may open a WebHID chooser.
  }
 }

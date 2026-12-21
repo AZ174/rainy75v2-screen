@@ -58,8 +58,7 @@ def assemble(stock, module, base, first, limit, size, hooks):
     return bytes(image), patches
 
 
-def write(folder, image, stock, patchlist, **extra):
-    filename='rainy75v2-ips-cat.bin'
+def write(folder, image, stock, patchlist, filename='rainy75v2-ips-cat.bin', **extra):
     (folder/filename).write_bytes(image)
     manifest=dict(format='rainy75v2-tft/build-v1', target='ips', bytes=len(image),
                   status='offline validation; device validation pending', sha256=digest(image),
@@ -67,6 +66,20 @@ def write(folder, image, stock, patchlist, **extra):
                   iapPid=0x3078, appPid=0x3075, patches=patchlist, **extra)
     (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
     print(filename, len(image), manifest['sha256'])
+
+
+def capacity_probe(args, stock):
+    out=args.out/'probe-screen'
+    out.mkdir(parents=True,exist_ok=True)
+    module=out/'capacity.elf'
+    compile_and_link(args.clang,['--target=arm-none-eabi','-mcpu=cortex-m4','-mthumb','-mfloat-abi=soft'],
+                     out,ROOT/'firmware/ips/capacity.ld',[ROOT/'firmware/ips/capacity.c'],module)
+    site=0x0805b5b8
+    def hooks(symbols):
+        return [(site,thumb_bl(site,0x080596ac),thumb_bl(site,symbols['capacity_dispatch']))]
+    image,patches=assemble(stock,module,IPS_BASE,IPS_MENU_ORIGIN,IPS_ORIGIN,IPS_ORIGIN-IPS_BASE,hooks)
+    write(out,image,stock,patches,filename='rainy75v2-ips-probe.bin',
+          stockVersion='0x0002',protocol='CAT-capacity',fields=[13,14,15])
 
 
 def marker_gif(art, target):
@@ -131,4 +144,6 @@ if __name__=='__main__':
     a=p.parse_args()
     a.out=a.out.resolve()
     a.native_layout=NATIVE_LAYOUT_LAYERS
-    screen(a,checked(a.ips_stock,IPS_SHA))
+    stock=checked(a.ips_stock,IPS_SHA)
+    capacity_probe(a,stock)
+    screen(a,stock)

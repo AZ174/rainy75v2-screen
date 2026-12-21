@@ -3,7 +3,7 @@
   "target": "ips",
   "bytes": 540672,
   "status": "offline validation; device validation pending",
-  "sha256": "106550c097231d6369f2ac2057a5b5f729964ac5826d44ea75901a37cb279516",
+  "sha256": "34145e42371dd1fe2b16af25b948e622f21230da3d8d3d8ea2b8b4d5fc7f6e5c",
   "stockSha256": "32defab7902e57eb972a577fc6cbf3a7e57bc772d59b99f11038370412b77f41",
   "applicationBase": 16384,
   "iapPid": 12408,
@@ -66,5 +66,5 @@
   "s1Sha256": "76c7fb67f6af1c5c775d5eca1a5977e24c72fce99a13f4c97a813d172c6b6f95",
   "stockVersion": "0x0002",
   "protocol": "CAT1",
-  "screenRevision": 17254
+  "screenRevision": 17255
 }

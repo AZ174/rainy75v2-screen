@@ -27,7 +27,7 @@ WEATHERS = ('spring','summer','autumn','winter','day','rain','night')
 MODE_LABELS = {'mode-wired':'有线','mode-wireless':'无线','mode-bluetooth':'蓝牙'}
 NATIVE_LAYOUT_LAYERS = {'stats-labels','wpm',*MODE_LABELS}
 LAYOUT_LAYERS = NATIVE_LAYOUT_LAYERS | {'paws-empty','paws-full'}
-SCREEN_REVISION = 0x4366
+SCREEN_REVISION = 0x4367
 ASSETS = (
     *WEATHERS, 'desk', 'body', 'body-ear', 'rest-left', 'rest-right', 'tap-mouth',
     'blush', 'sweat', 'glasses', 'sleeping', 'wink-eye', 'heart', 'star','crown',

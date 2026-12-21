@@ -16,12 +16,12 @@ export function parseAck(p,{allowLegacy=true}={}){
 export function crc16(bytes){let crc=65535;for(const v of bytes){crc^=v<<8;for(let i=0;i<8;i++)crc=(crc&32768?crc<<1^0x1021:crc<<1)&65535;}return crc;}
 export function validateGif(bytes){
  const signature=new TextDecoder().decode(bytes.subarray(0,6));
- if(!['GIF87a','GIF89a'].includes(signature)||bytes.length<13||bytes.length>4*1024*1024||((bytes[6]|bytes[7]<<8)!==320)||((bytes[8]|bytes[9]<<8)!==172))throw Error('请选择 320×172、大小不超过 4MiB 的 GIF');
+ if(!['GIF87a','GIF89a'].includes(signature)||bytes.length<13||bytes.length>4*1024*1024||((bytes[6]|bytes[7]<<8)!==320)||((bytes[8]|bytes[9]<<8)!==172))throw Error('打字猫 S1 标记图尺寸或文件格式异常，请检查素材包。');
 }
 export async function sha256(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
 export const TARGETS={ips:{pid:0x3078,base:0x4000,bytes:507904,boot:[0xbe,0xfc,5,0,0xed]}};
 export async function validateBuild(bytes,m){
- const t=TARGETS[m?.target],extended=m?.target==='ips'&&['lyrics-v1','cat-v1'].includes(m.variant);
+ const t=TARGETS[m?.target],extended=m?.target==='ips'&&m.variant==='cat-v1';
  if(extended&&(m.requiredFlashKiB!==1024||m.requiredSeries!==13||m.codeStart!==0x08080000||m.imageEnd!==0x08088000||m.iapEraseEnd!==0x080c0000))throw Error('扩展屏幕版芯片容量或地址边界不匹配');
  if(m?.variant==='cat-v1'&&(m.stockVersion!=='0x0002'||m.protocol!=='CAT1'||m.stockSha256!=='32defab7902e57eb972a577fc6cbf3a7e57bc772d59b99f11038370412b77f41'))throw Error('打字猫屏幕基线不匹配');
  if(!t||m.format!=='rainy75v2-tft/build-v1'||m.applicationBase!==t.base||m.iapPid!==t.pid||bytes.length!==m.bytes||bytes.length!==(extended?540672:t.bytes)||m.variant&&!extended)throw Error('构建清单或目标不匹配');

@@ -7,7 +7,7 @@ const STOCK_BYTES=307628, PADDED_BYTES=Math.ceil(STOCK_BYTES/512)*512;
 const STOCK_SHA='15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05';
 const connectionImage={
   dir:'main-089-link',file:'rainy75v2-main-089-link.bin',
-  format:'rainy75v2-main/089-link-v1',revision:0x4366,bytes:0x4b800,
+  format:'rainy75v2-main/089-link-v1',revision:0x4367,bytes:0x4b800,
 };
 const verified=new WeakMap();
 async function planFor(kind,bytes){

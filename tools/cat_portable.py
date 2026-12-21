@@ -149,12 +149,12 @@ def build(show_preview=True, clang=None):
 
 def main():
     args=argparse.ArgumentParser()
-    args.add_argument('action',choices=('open','edit','build','media'))
+    args.add_argument('action',choices=('open','edit','build'))
     args.add_argument('--no-preview',action='store_true')
     args.add_argument('--clang',type=Path)
     options=args.parse_args()
     try:
-        {'open':lambda: launch('cat.html'),'media':lambda: launch('gif.html'),
+        {'open':lambda: launch('cat.html'),
          'edit':edit,'build':lambda: build(not options.no_preview, options.clang)}[options.action]()
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'操作未完成。{error}', flush=True)

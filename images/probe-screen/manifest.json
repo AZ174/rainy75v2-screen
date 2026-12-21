@@ -2,46 +2,23 @@
   "format": "rainy75v2-tft/build-v1",
   "target": "ips",
   "bytes": 507904,
-  "status": "device-verified (controller 0.66)",
-  "sha256": "582d70ec34a6fc191f1a4637da4f8de527d3b724590085c520d2e04fa746d879",
+  "status": "offline validation; device validation pending",
+  "sha256": "512a29905ef26364a920f043437306fa71d1a047a5f99574b49a4c889121f61d",
   "stockSha256": "32defab7902e57eb972a577fc6cbf3a7e57bc772d59b99f11038370412b77f41",
   "applicationBase": 16384,
   "iapPid": 12408,
   "appPid": 12405,
   "patches": [
     {
-      "fileOffset": 494102,
-      "bytes": 4
-    },
-    {
       "fileOffset": 357816,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 485182,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 485216,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 485220,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 356994,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 357474,
-      "bytes": 4
-    },
-    {
-      "fileOffset": 357690,
       "bytes": 4
     }
   ],
   "stockVersion": "0x0002",
-  "protocol": "L6"
+  "protocol": "CAT-capacity",
+  "fields": [
+    13,
+    14,
+    15
+  ]
 }
