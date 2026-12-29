@@ -3,11 +3,12 @@ import {APP_PID,sha256,sum16} from './protocol.mjs';
 import {HidIO,flashWch,validDevice} from './hid.mjs';
 
 export const MAIN_PID=0x3079, BASE=0x2000;
-const STOCK_BYTES=307628, PADDED_BYTES=Math.ceil(STOCK_BYTES/512)*512;
-const STOCK_SHA='15fa7d4e7e54bd989150b8520ec43a73c3fd92bd2ce337c80c4927abecd3bb05';
+const STOCK_BYTES=307788, PADDED_BYTES=Math.ceil(STOCK_BYTES/512)*512;
+const STOCK_SHA='6ce07151e99d4a670b54283e50353c382d510a394f332cc47fe0bc0d00f5461d';
+const LINK_SHA='0e56e6a8aff05193c38efb59552ae989e563d6e29ca06c3ed5ce072164afa108';
 const connectionImage={
-  dir:'main-089-link',file:'rainy75v2-main-089-link.bin',
-  format:'rainy75v2-main/089-link-v1',revision:0x4367,bytes:0x4b800,
+  dir:'main-090-link',file:'rainy75v2-main-090-link.bin',
+  format:'rainy75v2-main/090-link-v1',revision:0x4367,bytes:0x4b800,
 };
 const verified=new WeakMap();
 async function planFor(kind,bytes){
@@ -19,21 +20,22 @@ async function planFor(kind,bytes){
 export async function verifyImage(bytes,manifest){
   const checksum=await sha256(bytes);
   if(manifest===null){
-    if(bytes.length!==STOCK_BYTES||checksum!==STOCK_SHA)throw Error('原厂 0.89 镜像校验失败。');
+    if(bytes.length!==STOCK_BYTES||checksum!==STOCK_SHA)throw Error('原厂 0.90 镜像校验失败。');
     const padded=new Uint8Array(PADDED_BYTES);padded.fill(0xff);padded.set(bytes);
     return planFor('stock',padded);
   }
   const profile=connectionImage;
   if(manifest?.format!==profile.format||manifest.target!=='main'||
-     manifest.stockRelease!=='20261211-1beta2'||manifest.stockVersion!=='0.89'||manifest.stockSha256!==STOCK_SHA||
+     manifest.stockRelease!=='20261215-1beta1'||manifest.stockVersion!=='0.90'||manifest.stockSha256!==STOCK_SHA||
      manifest.appPid!==APP_PID||manifest.iapPid!==MAIN_PID||manifest.applicationBase!==BASE||
      manifest.applicationEnd!==BASE+profile.bytes||manifest.screenRevision!==profile.revision||
-     bytes.length!==profile.bytes||manifest.bytes!==profile.bytes||manifest.sha256!==checksum)
-    throw Error('主控 0.89 镜像和清单不匹配。');
+     manifest.codeStart!==BASE+STOCK_BYTES||bytes.length!==profile.bytes||manifest.bytes!==profile.bytes||
+     manifest.sha256!==checksum||checksum!==LINK_SHA)
+    throw Error('主控 0.90 镜像和清单不匹配。');
   return planFor('link',bytes);
 }
 
-export async function read089(io){
+export async function read090(io){
   const head=Uint8Array.of(0xbe,0xe4,10,0x44,4,0,0);
   const request=Uint8Array.of(...head,sum16(head)&255,sum16(head)>>>8,0xed);
   const p=await io.exchange(request,data=>
@@ -41,7 +43,10 @@ export async function read089(io){
     data[5]===0&&data[6]===0&&data[13]===0xed);
   const checksum=p[11]|p[12]<<8;
   if(checksum!==sum16(p.subarray(0,11))&&checksum!==sum16(request))throw Error('主控版本回复校验失败。');
-  if(p[7]!==0||p[8]!==0||p[9]!==89||p[10]!==0)throw Error('读取到版本 '+Array.from(p.subarray(7,11)).join('.')+'。此工作台需要 Rainy75 V2 主控 0.89，请先用 WOBHub 核对版本。');
+  if(p[7]!==0||p[8]!==0||p[9]!==90||p[10]!==0){
+    const version=p[7]===0&&p[8]===0&&p[10]===0?'0.'+p[9]:Array.from(p.subarray(7,11)).join('.');
+    throw Error('读取到主控 '+version+'。此工作台需要 Rainy75 V2 主控 0.90。请先备份键位，通过 WOBHub 核对版本，勿跨版本刷写。');
+  }
 }
 
 export async function flashMain(io,plan,options){
@@ -86,7 +91,7 @@ function page(){
     if(kind!=='stock'&&kind!=='link')throw Error('请选择主控镜像。');
     const profile=kind==='link'?connectionImage:null;
     const folder=profile?'../images/'+profile.dir+'/':null;
-    const path=profile?folder+profile.file:'../factory/main-0.89.bin';
+    const path=profile?folder+profile.file:'../factory/main-0.90.bin';
     const [file,manifest]=await Promise.all([
       load(path).then(r=>r.arrayBuffer()),
       profile?load(folder+'manifest.json').then(r=>r.json()):null,
@@ -96,14 +101,14 @@ function page(){
   });
   $('read-version').onclick=()=>run(async()=>{
     const io=await HidIO.choose(APP_PID,256);
-    try{await read089(io);note('有线键盘主控报告 0.89。原厂版和连接菜单版的版本号相同。');}
+    try{await read090(io);note('有线键盘主控报告 0.90。原厂版和连接菜单版的版本号相同。');}
     finally{await io.close().catch(()=>{});}
   });
   $('enter').onclick=()=>run(async()=>{
     if(!current||!$('confirm').checked||entered||boot)return;
     const io=await HidIO.choose(APP_PID,256);
     try{
-      await read089(io);
+      await read090(io);
       await io.send(Uint8Array.of(0xbe,0xfc,4,0xed));
       entered=true;
       note('已请求进入主控升级模式。请连接 PID 0x3079。');
@@ -125,9 +130,9 @@ function page(){
         note(stage+' '+Math.round(fraction*100)+'%');
       }});
       entered=false;$('confirm').checked=false;
-      note('主控镜像已写入并读回校验。请等待键盘重新连接。'+(plan.kind==='link'?'唤醒小屏后用 Fn＋→ 检查菜单。':'已恢复原厂 0.89，配套菜单快捷键将停用。'));
+      note('主控镜像已写入并读回校验。请等待键盘重新连接。'+(plan.kind==='link'?'唤醒小屏后用 Fn＋→ 检查菜单。':'已恢复原厂 0.90，配套菜单快捷键将停用。'));
     }catch(e){
-      throw Error(e.message+'。保持连接，若设备仍在升级模式，可选择原厂 0.89 恢复。');
+      throw Error(e.message+'。保持连接，若设备仍在升级模式，可选择原厂 0.90 恢复。');
     }finally{await io.close().catch(()=>{});}
   });
   render();

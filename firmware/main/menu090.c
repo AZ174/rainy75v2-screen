@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MIT */
-/* Exact Rainy75 V2 0.89 addresses. See tools/build_main_089.py. */
+/* Exact Rainy75 V2 0.90 addresses. See tools/build_main_090.py. */
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
 #define WORD(address) (*(volatile u32 *)(address))
 #define BYTE(address) (*(volatile u8 *)(address))
-#define GP 0x200120b0u
+#define GP 0x20012120u
 #define IPS_PRESENT WORD(GP+0x3c0u)
 #define IPS_AWAKE WORD(GP-0x680u)
 #define FN_LAYER WORD(GP-0x33cu)
@@ -16,9 +16,9 @@ typedef unsigned int u32;
 #define LINK_MODE WORD(GP+0x370u)
 #define BT_SLOT BYTE(GP+0x5feu)
 #define TICKS WORD(GP-0x2c8u)
-#define RGB_MODE BYTE(0x20018de8u)
-#define RGB_BRIGHTNESS BYTE(0x20018decu)
-#define KEYS ((const volatile u8 *)0x20013924u)
+#define RGB_MODE BYTE(0x20018e58u)
+#define RGB_BRIGHTNESS BYTE(0x20018e5cu)
+#define KEYS ((const volatile u8 *)0x20013994u)
 #define KEY_STRIDE 28u
 #define PENDING 0x80u
 #define MAC_SENT 0x04u
@@ -49,7 +49,7 @@ typedef struct {
 
 /* Eight bytes between initialized data and BSS. The builder includes both
  * words in the stock zero-fill loop. */
-#define display (*(volatile DisplayState *)0x20011be8u)
+#define display (*(volatile DisplayState *)0x20011c58u)
 _Static_assert(sizeof(DisplayState)==8, "Display state must fit the alignment gap");
 
 static const u16 actions[4][3]={
@@ -58,7 +58,7 @@ static const u16 actions[4][3]={
     {0xc9,0xca,0xcb},    /* Consumer report bits 0, 1, 2. */
     {0xce,0xcf,0xcc},    /* Consumer report bits 5, 6, 3. */
 };
-#define STOCK_KEY ((void(*)(int,const volatile u8 *))0x20002c92u)
+#define STOCK_KEY ((void(*)(int,const volatile u8 *))0x20002ca0u)
 
 static void send_display(u8 operation,u8 value)
 {
@@ -78,7 +78,7 @@ static void show(unsigned page,unsigned detail)
  * replaces two consecutive JALs, so it must call both services. */
 unsigned rainy_display_finish(void)
 {
-    unsigned stock_result=((unsigned(*)(void))0x20006e66u)();
+    unsigned stock_result=((unsigned(*)(void))0x20006e74u)();
     for (unsigned i=0;i<KEY_COUNT;++i) {
         unsigned index=display.held[i]&0x7fu;
         if (index && !KEYS[(index-1u)*KEY_STRIDE]) display.held[i]=0;
@@ -122,7 +122,7 @@ unsigned rainy_display_finish(void)
 
 unsigned rainy_display_tick(void)
 {
-    ((void(*)(void))0x200056bcu)();
+    ((void(*)(void))0x200056cau)();
     return rainy_display_finish();
 }
 
@@ -150,9 +150,9 @@ static unsigned next_root(unsigned page,unsigned command)
 void rainy_route_key(unsigned unused,const volatile u8 *key,const short *mapping)
 {
     (void)unused;
-    /* 0.89 passes the resolved mapping address in a2. */
+    /* 0.90 passes the resolved mapping address in a2. */
     /* Physical key object indices (one-based), verified against the
-     * stock 0.89 base map. Chords work with the Fn layer mapped to
+     * stock 0.90 base map. Chords work with the Fn layer mapped to
      * ordinary arrows, without changing settings in WOBHub. */
     static const u8 arrows[]={72,80,81,79}; /* Up, Down, Right, Left */
     unsigned page=display.view>>4;

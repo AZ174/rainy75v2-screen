@@ -1,2 +1,4 @@
 # Preserve file bytes so SHA256SUMS.txt remains valid after checkout.
 * -text
+# The standalone Windows tutorial uses CRLF.
+Rainy75V2-*.html whitespace=cr-at-eol

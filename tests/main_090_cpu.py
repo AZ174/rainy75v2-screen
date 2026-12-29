@@ -1,4 +1,4 @@
-"""Run the 0.89 image in Unicorn 2.1.4 without connecting a keyboard.
+"""Run the 0.90 image in Unicorn 2.1.4 without connecting a keyboard.
 
 Execute both stock service paths, the key handler, and parts of the native
 workers. Stub hardware-facing calls. Interpret WCH byte and bit operations
@@ -25,15 +25,15 @@ from unicorn.riscv_const import (
 )
 
 root = Path(__file__).resolve().parents[1]
-build = root / "images/main-089-link"
-main = (build / "rainy75v2-main-089-link.bin").read_bytes()
+build = root / "images/main-090-link"
+main = (build / "rainy75v2-main-090-link.bin").read_bytes()
 u = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
 u.mem_map(0, 0x4E000)
 u.mem_map(0x20000000, 0x20000)
 u.mem_map(0xE000E000, 0x1000)
 u.mem_write(0x2000, main)
-u.mem_write(0x20000000, main[4:0x106B4])
-gp = 0x200120B0
+u.mem_write(0x20000000, main[4:0x10724])
+gp = 0x20012120
 runtime = 0x1FFFDFFC
 
 frames = []
@@ -68,36 +68,36 @@ def hook(emu, pc, size, unused):
     def write(n, value):
         u.reg_write(UC_RISCV_REG_X0 + n, value & 0xFFFFFFFF)
 
-    if pc in (0x200056BC, 0x20006E66):
+    if pc in (0x200056CA, 0x20006E74):
         native_calls.append(pc)
         write(10, 0x0A89)
         ret()
-    elif pc == runtime + 0x8102:
+    elif pc == runtime + 0x8110:
         write(10, clock)
         ret()
-    elif pc == runtime + 0xAB74:
+    elif pc == runtime + 0xAB82:
         native_transport.append((read(10), read(11)))
         if getattr(run, "worker", False):
             u.reg_write(UC_RISCV_REG_PC, worker_end)
         else:
             ret()
-    elif pc == 0x134B2:
+    elif pc == 0x13522:
         native_transport.append(("usb",))
         ret()
     elif pc == 0x200010EA:
         frames.append(bytes(u.mem_read(read(10), read(11))))
         ret()
-    elif pc in [runtime + x for x in (0xAB26, 0xAB5C, 0xFB78)] or pc in (
-        0x21D4A,
-        0x21D32,
+    elif pc in [runtime + x for x in (0xAB34, 0xAB6A, 0xFBE6)] or pc in (
+        0x21DEA,
+        0x21DA4,
     ):
         ret()
     elif (
-        runtime + 0x58D8 <= pc < runtime + 0x5942
-        or runtime + 0x4BE8 <= pc < runtime + 0x54BC
-        or runtime + 0xACD2 <= pc < runtime + 0xAD0E
-        or runtime + 0x76C0 <= pc < runtime + 0x7950
-        or runtime + 0xB174 <= pc < runtime + 0xB18C
+        runtime + 0x58E6 <= pc < runtime + 0x5950
+        or runtime + 0x4BF6 <= pc < runtime + 0x54CA
+        or runtime + 0xACE0 <= pc < runtime + 0xAD1C
+        or runtime + 0x76CE <= pc < runtime + 0x795E
+        or runtime + 0xB182 <= pc < runtime + 0xB19A
     ):
         v = int.from_bytes(u.mem_read(pc, size), "little")
         if size == 2:
@@ -153,19 +153,19 @@ def run(start, end):
     )
 
 
-def tick(call=0xE17E):
-    at = call + runtime if call == 0xE17E else call
+def tick(call=0xE18E):
+    at = call + runtime if call == 0xE18E else call
     native_calls.clear()
-    run(at, at + (8 if call == 0xE17E else 16))
+    run(at, at + (8 if call == 0xE18E else 16))
     assert (
-        native_calls == [0x200056BC, 0x20006E66]
+        native_calls == [0x200056CA, 0x20006E74]
         and u.reg_read(UC_RISCV_REG_A0) == 0xA89
     )
 
 
 def led(locked):
     u.reg_write(UC_RISCV_REG_S4, 2 if locked else 0)
-    run(runtime + 0xCE50, runtime + 0xCE76)
+    run(runtime + 0xCE5E, runtime + 0xCE84)
     assert get_byte(gp - 0x47C) & 2 == (2 if locked else 0)
 
 
@@ -174,18 +174,18 @@ def expected(op, value):
 
 
 # Verify the patched CRT zero-fill start and initialized data boundary.
-run(0x126B4, 0x126BC)
+run(0x12724, 0x1272C)
 assert u.reg_read(UC_RISCV_REG_GP) == gp
 run(runtime + 0x2184, runtime + 0x2198)
-assert u.reg_read(UC_RISCV_REG_A0) == 0x4BC74
-assert u.reg_read(UC_RISCV_REG_A1) == 0x200106B0
-u.mem_write(0x200106B0, main[0x49C74:0x4B1AC])
-assert u.reg_read(UC_RISCV_REG_A2) == 0x20011BE8
+assert u.reg_read(UC_RISCV_REG_A0) == 0x4BD14
+assert u.reg_read(UC_RISCV_REG_A1) == 0x20010720
+u.mem_write(0x20010720, main[0x49D14:0x4B24C])
+assert u.reg_read(UC_RISCV_REG_A2) == 0x20011C58
 run(runtime + 0x21AC, runtime + 0x21B0)
-assert u.reg_read(UC_RISCV_REG_A0) == 0x20011BE8
+assert u.reg_read(UC_RISCV_REG_A0) == 0x20011C58
 # The native worker releases its initial 0xff guard on the first idle scan.
 assert get_byte(gp - 0x7F0) == 255
-run(runtime + 0x76FE, runtime + 0x7710)
+run(runtime + 0x770C, runtime + 0x771E)
 assert get_byte(gp - 0x7F0) == 0
 set_word(gp + 0x370, 1)  # native 2.4G mode selector
 set_word(gp + 0x3C0, 1)
@@ -194,7 +194,7 @@ tick()
 assert frames == [expected(1, 0), expected(5, 0)], frames
 frames.clear()
 led(1)
-tick(0x27264)
+tick(0x27304)
 assert frames.pop() == expected(1, 1)
 tick()
 assert not frames
@@ -204,9 +204,9 @@ assert frames.pop() == expected(1, 0)
 print(
     "Stock 2.4G LED receiver + both patched service callsites notify on and off with no keys."
 )
-key0 = 0x20013924
+key0 = 0x20013994
 mapping = 0x2001E000
-hid_q = 0x200138B3
+hid_q = 0x20013923
 consumer = gp - 0x2E8
 keys = {
     "up": 82,
@@ -218,9 +218,9 @@ keys = {
     "a": 4,
     "s": 22,
 }
-stock = (root / "factory" / "main-0.89.bin").read_bytes()
+stock = (root / "factory" / "main-0.90.bin").read_bytes()
 physical = {
-    v: i for i, v in enumerate(struct.unpack_from("<82h", stock, 0x48644 - 0x2000))
+    v: i for i, v in enumerate(struct.unpack_from("<82h", stock, 0x486E4 - 0x2000))
 }
 assert [physical[keys[n]] + 1 for n in ("up", "down", "right", "left")] == [
     72,
@@ -236,13 +236,13 @@ def press(letter, fn=1, stage=1, mapped=None):
     # Run the real scan loop starting with one active physical key.
     # Its object holds the active layer, per-layer filter and keymap pointer.
     set_word(gp - 0x350, 1)
-    u.mem_write(0x2001366C, bytes([physical[keys[letter]]]))
+    u.mem_write(0x200136DC, bytes([physical[keys[letter]]]))
     u.mem_write(key, bytes([1, stage, fn]))
     u.mem_write(key + 8 + fn, b"\xff")
     set_word(key + 20, mapping - 2 * fn)
     u.mem_write(mapping, struct.pack("<h", keys[letter] if mapped is None else mapped))
     u.reg_write(UC_RISCV_REG_A3, 1)
-    run(0x58D8 + runtime, 0x5942 + runtime)
+    run(0x58E6 + runtime, 0x5950 + runtime)
 
 
 def release(letter):
@@ -283,26 +283,26 @@ tap("down", 0x62)
 tap("right", 0x63)
 tap("left", 0x11)
 tap("down", 0x21)
-u.mem_write(0x20018DE8, b"\x05")
-u.mem_write(0x20018DEC, b"\x66")
+u.mem_write(0x20018E58, b"\x05")
+u.mem_write(0x20018E5C, b"\x66")
 tap("right", 0x72)
 tap("up", 0x73)
-assert get_byte(0x20018DEC) == 153
+assert get_byte(0x20018E5C) == 153
 tap("down", 0x72)
-assert get_byte(0x20018DEC) == 102
+assert get_byte(0x20018E5C) == 102
 tap("right", 0x70)
-assert get_byte(0x20018DE8) == 4
+assert get_byte(0x20018E58) == 4
 tap("right", 0x72)
-assert get_byte(0x20018DE8) == 5
+assert get_byte(0x20018E58) == 5
 tap("left", 0x21)
 tap("down", 0x31)
 tap("right", 0x80)
 tap("up", 0x81)
-assert get_byte(0x20018DE8) == 9
+assert get_byte(0x20018E58) == 9
 tap("down", 0x82)
-assert get_byte(0x20018DE8) == 5
+assert get_byte(0x20018E58) == 5
 tap("right", 0x83)
-assert get_byte(0x20018DEB) == 60
+assert get_byte(0x20018E5B) == 60
 tap("left", 0x31)
 tap("down", 0x41)
 tap("right", 0x90)
@@ -362,7 +362,7 @@ for letter, keycode, value in [("s", 0x160, 1), ("a", 0x15F, 0)]:
     assert int.from_bytes(u.mem_read(gp - 0x3E4, 4), "little") == value
     tick()
     assert not frames
-    run(runtime + 0xACD2, runtime + 0xAD0E)
+    run(runtime + 0xACE0, runtime + 0xAD1C)
     assert get_byte(gp + 0x5DF) == value
     tick()
     assert frames == [expected(5, value)], frames
@@ -453,13 +453,13 @@ assert get_byte(gp + 0x5DF) == 0
 tap("right", 0xD1)
 assert int.from_bytes(u.mem_read(gp - 0x3E4, 4), "little") == 1
 assert get_byte(gp + 0x5DF) == 0
-run(runtime + 0xACD2, runtime + 0xAD0E)
+run(runtime + 0xACE0, runtime + 0xAD1C)
 tick()
 expect_frames(expected(5, 1))
 tap("up", 0xD0)
 tap("right", 0xD0)
 assert int.from_bytes(u.mem_read(gp - 0x3E4, 4), "little") == 0
-run(runtime + 0xACD2, runtime + 0xAD0E)
+run(runtime + 0xACE0, runtime + 0xAD1C)
 tick()
 expect_frames(expected(5, 0))
 tap("left", 0xB1)
@@ -482,19 +482,19 @@ for slot in (1, 2, 3, 4):
         u.reg_write(UC_RISCV_REG_S0, gp - 0x7F0)
         u.reg_write(UC_RISCV_REG_S1, gp + 0x370)
         run.worker = True
-        run(runtime + 0x7802, worker_end)
+        run(runtime + 0x7810, worker_end)
         run.worker = False
         assert native_transport.pop() == (100, 4)
-        run(runtime + 0xB174, runtime + 0xB18C)
+        run(runtime + 0xB182, runtime + 0xB19A)
         assert get_byte(gp + 0x5FE) == slot - 2
     else:
         u.reg_write(UC_RISCV_REG_S0, gp - 0x7F0)
         u.reg_write(UC_RISCV_REG_S1, gp + 0x370)
         run.worker = True
-        run(runtime + 0x7924, worker_end)
+        run(runtime + 0x7932, worker_end)
         run.worker = False
         assert native_transport.pop() == (100, 6)
-    run(runtime + 0x76FE, runtime + 0x7710)
+    run(runtime + 0x770C, runtime + 0x771E)
     assert get_byte(gp - 0x7F0) == 0
 tap("down", 0xE0)
 set_word(gp - 0x10, 0)

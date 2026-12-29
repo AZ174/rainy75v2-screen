@@ -2,22 +2,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {BASE,MAIN_PID,flashMain,read089,verifyImage} from '../web/main-089.mjs';
-import {sum16} from '../web/protocol.mjs';
+import {BASE,MAIN_PID,flashMain,read090,verifyImage} from '../web/main-090.mjs';
+import {sha256,sum16} from '../web/protocol.mjs';
 
 const read=path=>readFile(new URL('../'+path,import.meta.url));
-const factory=new Uint8Array(await read('factory/main-0.89.bin'));
-const linkManifest=JSON.parse(await read('images/main-089-link/manifest.json'));
-const linkBinary=new Uint8Array(await read('images/main-089-link/rainy75v2-main-089-link.bin'));
+const factory=new Uint8Array(await read('factory/main-0.90.bin'));
+const linkManifest=JSON.parse(await read('images/main-090-link/manifest.json'));
+const linkBinary=new Uint8Array(await read('images/main-090-link/rainy75v2-main-090-link.bin'));
 
-test('the 0.89 connection menu image preserves the vendor payload outside four known hooks',async()=>{
+test('the 0.90 connection menu image preserves the vendor payload outside four known hooks',async()=>{
   const bytes=linkBinary,meta=linkManifest;
   const original=await verifyImage(factory,null);
-  assert.equal(original.bytes.length,0x4b200);
+  assert.equal(original.bytes.length,0x4b400);
   assert.equal(meta.screenRevision,JSON.parse(await read('images/link-screen/manifest.json')).screenRevision);
   const end=0x4d800;
   const patchedOffsets=meta.patches.map(({fileOffset,bytes})=>[fileOffset,bytes]);
-  assert.deepEqual(patchedOffsets,[[0x1ac,4],[0x3932,8],[0xc17e,8],[0x2526c,8]]);
+  assert.deepEqual(patchedOffsets,[[0x1ac,4],[0x3940,8],[0xc18e,8],[0x2530c,8]]);
   const plan=await verifyImage(bytes,meta);
   assert.equal(plan.kind,'link');
   assert.equal(plan.base+plan.bytes.length,end);
@@ -30,15 +30,17 @@ test('the 0.89 connection menu image preserves the vendor payload outside four k
   assert.ok(plan.bytes.subarray(codeEnd).every(value=>value===0xff));
   const broken=bytes.slice();broken[0]^=1;
   await assert.rejects(verifyImage(broken,meta),/不匹配/);
+  await assert.rejects(verifyImage(broken,{...meta,sha256:await sha256(broken)}),/不匹配/);
+  await assert.rejects(verifyImage(bytes,{...meta,codeStart:0x4d1ac}),/不匹配/);
   await assert.rejects(verifyImage(bytes,{...meta,iapPid:0x3078}),/不匹配/);
-  await assert.rejects(verifyImage(bytes,{...meta,format:'rainy75v2-main/089-obsolete'}),/不匹配/);
+  await assert.rejects(verifyImage(bytes,{...meta,format:'rainy75v2-main/090-obsolete'}),/不匹配/);
   await assert.rejects(verifyImage(bytes,{...meta,screenRevision:0x4363}),/不匹配/);
   await assert.rejects(verifyImage(bytes,{...meta,stockRelease:'20261124-1'}),/不匹配/);
   await assert.rejects(verifyImage(bytes,{...meta,stockVersion:'0.71'}),/不匹配/);
   await assert.rejects(verifyImage(factory.subarray(1),null),/校验失败/);
 });
 
-test('the keyboard application version check rejects older revisions',async()=>{
+test('the keyboard application version check only accepts 0.90',async()=>{
   const device=version=>({exchange:async(request,match)=>{
     assert.equal(request[3],0x44);
     const response=new Uint8Array(256);
@@ -48,9 +50,10 @@ test('the keyboard application version check rejects older revisions',async()=>{
     assert.ok(match(response));
     return response;
   }});
-  await read089(device(89));
-  await assert.rejects(read089(device(71)),/需要.*0\.89/);
-  await assert.rejects(read089(device(90)),/需要.*0\.89/);
+  await read090(device(90));
+  for(const revision of [71,89,91]){
+    await assert.rejects(read090(device(revision)),/需要.*0\.90/);
+  }
 });
 
 for(const kind of ['stock','link'])test(kind+' IAP isolates the main controller and verifies every byte',async()=>{

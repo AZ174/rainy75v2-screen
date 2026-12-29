@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rainy75 V2 主控 0.90 工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section>
+    <h2>Rainy75 V2 主控 0.90 工作台</h2>
+    <p><strong>仅适用于 Rainy75 V2 主控 0.90。</strong>若更新官方主控后菜单消失，已有 4367 屏幕和素材可直接沿用，无需刷接收器。用 USB 有线模式，关闭 WOBHub，先读版本，再校验镜像。</p>
+    <p>测试版基于 WOBHub 20261215-1beta1，已通过离线模拟，仍待实机验证。原厂版和连接菜单版都报告 0.90，重启后请用 Fn＋→ 验证。刷写期间请勿拔线。</p>
+    <p>本主控兼容 4365、4366 和 4367。按 Fn＋→ 打开菜单，按 Fn＋右 Ctrl 显示或隐藏状态栏。
+       <a href="../manual/MAIN-090-MENU.txt">安装、验收与恢复</a> · <a href="cat.html">返回屏幕工作台</a></p>
+    <label>主控镜像
+      <select id="image">
+        <option value="link">0.90 连接菜单版（配套 4365／4366／4367）</option>
+        <option value="stock">恢复 WOBHub 原厂 0.90</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="prepare" type="button">校验镜像</button>
+      <button id="read-version" type="button">读取有线键盘版本</button>
+    </div>
+    <label class="check"><input id="confirm" type="checkbox">已核对 Rainy75 V2 主控 0.90，保留原厂 0.90 恢复镜像</label>
+    <div class="row">
+      <button id="enter" type="button" disabled>进入主控升级模式</button>
+      <button id="boot" type="button" disabled>连接主控升级设备</button>
+      <button id="flash" class="primary" type="button" disabled>烧录主控并读回校验</button>
+    </div>
+    <progress id="progress" aria-label="烧录进度" max="1" value="0"></progress>
+    <output id="message" role="status" aria-live="polite">正常连接请选择 PID 0x3075。已在主控升级模式的设备可选择原厂 0.90 恢复，连接 PID 0x3079。</output>
+  </section>
+</main>
+<script type="module" src="main-090.mjs"></script>
+</body>
+</html>
